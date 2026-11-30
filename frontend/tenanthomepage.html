@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Makazi Care — Tenant Home</title>
+  <meta name="theme-color" content="#FAF7F1" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..650;1,9..144,400..650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Bootstrap 5 + Bootstrap Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="style.css ">
+  <style>
+    
+  </style>
+</head>
+
+<body>
+  <!-- ============ NAVBAR ============ -->
+  <nav class="navbar navbar-expand-lg sticky-top" aria-label="Tenant navigation">
+    <div class="container">
+      <a class="navbar-brand d-flex align-items-center gap-2 me-4" href="tenanthomepage.html">
+        <span class="brand-mark"><i class="bi bi-house-door" aria-hidden="true"></i></span>
+        <span>
+          <span class="brand-name d-block">MAKAZI CARE</span>
+          <span class="brand-sub d-block">Tenant</span>
+        </span>
+      </a>
+
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#tenantNav"
+              aria-controls="tenantNav" aria-expanded="false" aria-label="Toggle navigation">
+        <i class="bi bi-list" aria-hidden="true"></i>
+      </button>
+
+      <div class="collapse navbar-collapse" id="tenantNav">
+        <ul class="navbar-nav me-auto gap-lg-1">
+          <li class="nav-item"><a class="nav-link active" aria-current="page" href="tenanthomepage.html">Home</a></li>
+          <li class="nav-item"><a class="nav-link" href="tenantreceipts.html">Receipts</a></li>
+          <li class="nav-item"><a class="nav-link" href="maintenance.html">Maintenance</a></li>
+          <li class="nav-item"><a class="nav-link" href="relocation.html">Relocation</a></li>
+          <li class="nav-item"><a class="nav-link" href="extension.html">Extension</a></li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ============ CONTENT ============ -->
+  <main class="page" id="tenant-dashboard-main" hidden>
+    <div class="container">
+      <div class="row g-5 align-items-start">
+
+        <!-- Property + arched window image -->
+        <div class="col-lg-5">
+          <p class="eyebrow mb-0">Your home</p>
+          <h1 class="property-name" id="tenantPropertyName">Your home</h1>
+          <p class="property-address" id="tenantPropertyAddress"><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>Property location not set</p>
+
+          <figure class="window">
+            <div class="window-pane">
+              <img
+                id="tenantPropertyPhoto" src="" alt="Your property" />
+            </div>
+            <figcaption class="window-tag" id="tenantUnitTag"><i class="bi bi-door-open" aria-hidden="true"></i> Unit details pending</figcaption>
+          </figure>
+        </div>
+
+        <!-- Tenant info + actions -->
+        <div class="col-lg-7">
+          <section class="panel" aria-labelledby="leaseTitle">
+            <div class="panel-head">
+              <h2 id="leaseTitle">Lease overview</h2>
+              <span class="status">Active lease</span>
+            </div>
+
+            <div class="facts">
+              <div class="fact">
+                <span class="fact-icon tint-sage"><i class="bi bi-person" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label">Tenant</p>
+                  <p class="fact-value" id="tenantFullName">Tenant</p>
+                </div>
+              </div>
+              <div class="fact">
+                <span class="fact-icon tint-brown"><i class="bi bi-door-closed" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label">House number</p>
+                  <p class="fact-value" id="tenantUnit">—</p>
+                </div>
+              </div>
+              <div class="fact">
+                <span class="fact-icon tint-sage"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label">Lease start date</p>
+                  <p class="fact-value" id="tenantLeaseDate">—</p>
+                </div>
+              </div>
+              <div class="fact">
+                <span class="fact-icon tint-brown"><i class="bi bi-wallet2" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label">Rent due</p>
+                  <p class="fact-value" id="tenantRent">—</p>
+                  <p class="fact-note">per month</p>
+                </div>
+              </div>
+              <div class="fact">
+                <span class="fact-icon tint-sage"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label">Rent due date</p>
+                  <p class="fact-value" id="tenantDueDate">Not set</p>
+                  <p class="fact-note" id="tenantDueNote">No rent charge yet</p>
+                </div>
+              </div>
+              <div class="fact">
+                <span class="fact-icon tint-brown"><i class="bi bi-person-badge" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label">Property Manager</p>
+                  <p class="fact-value" id="tenantPropertyManager">Not assigned</p>
+                </div>
+              </div>
+
+               <div class="fact">
+                <span class="fact-icon tint-sage"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label"> MPESA PAYMENT DETAILS</p>
+                  <p class="fact-value" id="tenantMpesaDetails">PayBill details are not set up yet.</p>
+                  <p class="fact-note">Use your tenant account reference when paying rent.</p>
+                </div>
+              </div>
+
+               <div class="fact">
+                <span class="fact-icon tint-sage"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+                <div>
+                  <p class="fact-label"> BANK PAYMENT DETAILS</p> 
+                  <p class="fact-value" id="tenantBankName">Bank details are not set up yet.</p>
+                  <p class="fact-note" id="tenantBankAccountName"></p>
+                  <p class="fact-note" id="tenantBankAccountNumber"></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="actions">
+              <a class="btn btn-sage" href="tenantreceipts.html" id="receipts"><i class="bi bi-receipt" aria-hidden="true"></i>View Receipts</a>
+              <a class="btn btn-brown" href="maintenance.html" id="maintenance"><i class="bi bi-tools" aria-hidden="true"></i>Submit Maintenance Request</a>
+              <a class="btn btn-outline-earth" href="relocation.html" id="relocation"><i class="bi bi-box-seam" aria-hidden="true"></i>Request Relocation</a>
+              <a class="btn btn-outline-sage" href="extension.html" id="extension"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Request Extension</a>
+            </div>
+          </section>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="site-footer">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>© 2026 MakaziCare ·All Rights Reserved .Tenant portal</span>
+      <span><i class="bi bi-envelope me-1" aria-hidden="true"></i><a href="mailto:makazicare@gmail.com">makazicare@gmail.com</a></span>
+    </div>
+  </footer>
+
+  <!-- Bootstrap bundle (needed only for the mobile navbar toggle) -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

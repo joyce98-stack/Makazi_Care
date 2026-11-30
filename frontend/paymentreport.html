@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Makazi Care— Payment Report</title>
+  <meta name="theme-color" content="#FAF7F1" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..650;1,9..144,400..650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <nav class="navbar navbar-expand-lg sticky-top" aria-label="Landlord navigation">
+    <div class="container">
+      <a class="navbar-brand d-flex align-items-center gap-2 me-3" href="landlordhomepage.html">
+        <span class="brand-mark"><i class="bi bi-house-heart" aria-hidden="true"></i></span>
+        <span><span class="brand-name">MAKAZI CARE</span><span class="brand-sub">Landlord</span></span>
+      </a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#landlordNav"
+              aria-controls="landlordNav" aria-expanded="false" aria-label="Toggle navigation">
+        <i class="bi bi-list" aria-hidden="true"></i>
+      </button>
+      <div class="collapse navbar-collapse" id="landlordNav">
+        <ul class="navbar-nav me-auto gap-lg-1">
+          <li class="nav-item"><a class="nav-link" href="landlordhomepage.html">Dashboard</a></li>
+          <li class="nav-item"><a class="nav-link" href="tenantslist.html">Tenants</a></li>
+          <li class="nav-item"><a class="nav-link" href="apartments.html">Apartments</a></li>
+          <li class="nav-item"><a class="nav-link active" aria-current="page" href="paymentreport.html">Payment report</a></li>
+          <li class="nav-item"><a class="nav-link" href="extensionrequests.html">Extensions</a></li>
+          <li class="nav-item"><a class="nav-link" href="propertymanagerlist.html">Property managers</a></li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page" id="report">
+    <div class="container content-width">
+      <header class="d-flex flex-wrap align-items-end justify-content-between gap-3">
+        <div>
+          <!-- <p class="eyebrow">Owner reports</p> -->
+          <h1 class="page-title">Payments, <em>in view.</em></h1>
+          <p class="page-sub"> <small> Track rent received, outstanding balances, and collection trends across your properties.</small> </p>
+        </div>
+        <div class="period-controls" aria-label="Choose report month and year">
+          <div class="period-control">
+            <label for="reportMonth">Month</label>
+            <select id="reportMonth" aria-label="Report month">
+              <option value="jan">January</option>
+              <option value="feb">February</option>
+              <option value="mar">March</option>
+              <option value="apr">April</option>
+              <option value="may">May</option>
+              <option value="jun">June</option>
+              <option value="jul">July</option>
+              <option value="aug">August</option>
+              <option value="sep">September</option>
+              <option value="oct">October</option>
+              <option value="nov" selected>November</option>
+              <option value="dec">December</option>
+            </select>
+          </div>
+          <div class="period-control year">
+            <label for="reportYear">Year</label>
+            <select id="reportYear" aria-label="Report year">
+              <option value="2024">2024</option>
+              <option value="2025">2025</option>
+              <option value="2026" selected>2026</option>
+              <option value="2027">2027</option>
+            </select>
+          </div>
+        </div>
+      </header>
+
+      <!-- These CSS-only filters update the totals, chart, and transaction list. -->
+      <section class="filters" aria-label="Filter payment report">
+        <fieldset class="filter-group">
+          <legend>Property</legend>
+          <div class="filter-options">
+            <input class="filter-input" type="radio" name="property" id="propertyAll" checked />
+            <label class="filter-label" for="propertyAll">All properties</label>
+            <input class="filter-input" type="radio" name="property" id="propertyJc" />
+            <label class="filter-label" for="propertyJc">J.Crown</label>
+            <input class="filter-input" type="radio" name="property" id="propertyCv" />
+            <label class="filter-label" for="propertyCv">Casa Verde</label>
+          </div>
+        </fieldset>
+        <fieldset class="filter-group">
+          <legend>Transactions</legend>
+          <div class="filter-options">
+            <input class="filter-input" type="radio" name="status" id="statusAll" checked />
+            <label class="filter-label" for="statusAll">All</label>
+            <input class="filter-input" type="radio" name="status" id="statusPaid" />
+            <label class="filter-label" for="statusPaid">Paid</label>
+            <input class="filter-input" type="radio" name="status" id="statusOverdue" />
+            <label class="filter-label" for="statusOverdue">Overdue</label>
+          </div>
+        </fieldset>
+      </section>
+
+      <!-- Summary figures reflect the selected property. -->
+      <section class="summary" aria-label="November payment summary">
+        <div class="summary-item">
+          <span class="summary-label"> <small> Rent billed </small></span>
+          <span class="summary-value"><span class="value-all">16,310 KES</span><span class="value-jc">11,960 KES</span><span class="value-cv">4,350 KES</span></span>
+          <span class="summary-note">active rental agreements</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label"> <small> Collected</small></span>
+          <span class="summary-value"><span class="value-all">13,870 KES</span><span class="value-jc">9,520 KES</span><span class="value-cv">4,350 KES</span></span>
+          <span class="summary-note">payments received</span>
+        </div>
+        <div class="summary-item" id="balance">
+          <span class="summary-label"> <small> Outstanding</small></span>
+          <span class="summary-value"><span class="value-all">2,440 KES</span><span class="value-jc">2,440 KES</span><span class="value-cv">0 KES</span></span>
+          <span class="summary-note"><span class="note-all">2 overdue tenants</span><span class="note-jc">2 overdue tenants</span><span class="note-cv">No overdue rent</span></span>
+        </div>
+      </section>
+
+      <!-- CSS bar chart and collection ring -->
+      <section class="chart-section" aria-labelledby="chartTitle">
+        <div class="section-heading">
+          <div>
+            <h2 id="chartTitle">Monthly collection rate</h2>
+            <p>Rent received as a share of rent billed</p>
+          </div>
+          <span class="chart-range">May–November 2026</span>
+        </div>
+
+        <div class="chart-layout">
+          <div>
+            <div class="chart-wrap">
+              <div class="axis" aria-hidden="true"><span>100%</span><span>50%</span><span>0</span></div>
+              <div class="chart-plot" role="img" aria-label="Monthly collection rate from May through November. Bars update when a property is selected.">
+                <div class="bar-column"><div class="bar-track"><div class="bar-fill month-may"></div></div><span>May</span></div>
+                <div class="bar-column"><div class="bar-track"><div class="bar-fill month-jun"></div></div><span>Jun</span></div>
+                <div class="bar-column"><div class="bar-track"><div class="bar-fill month-jul"></div></div><span>Jul</span></div>
+                <div class="bar-column"><div class="bar-track"><div class="bar-fill month-aug"></div></div><span>Aug</span></div>
+                <div class="bar-column"><div class="bar-track"><div class="bar-fill month-sep"></div></div><span>Sep</span></div>
+                <div class="bar-column"><div class="bar-track"><div class="bar-fill month-oct"></div></div><span>Oct</span></div>
+                <div class="bar-column"><div class="bar-track"><div class="bar-fill month-nov"></div></div><span>Nov</span></div>
+              </div>
+            </div>
+            <p class="chart-footnote"><i class="bi bi-info-circle" aria-hidden="true"></i>Collection rates are based on occupied units; vacant homes are excluded.</p>
+          </div>
+
+          <div class="donut-wrap">
+            <div class="donut" aria-hidden="true">
+              <div class="donut-inner">
+                <span class="donut-number rate-all">85%</span>
+                <span class="donut-number rate-jc">80%</span>
+                <span class="donut-number rate-cv">100%</span>
+                <span class="donut-label">Collected</span>
+              </div>
+            </div>
+            <p class="rate-description">November collection rate: <b><span class="rate-all">85%</span><span class="rate-jc">80%</span><span class="rate-cv">100%</span></b> of rent billed.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Detailed ledger; property and status filters also update this list. -->
+      <section class="ledger-section" id="transactions" aria-labelledby="transactionsTitle">
+        <div class="ledger-top">
+          <div>
+            <h2 id="transactionsTitle">Rent transactions</h2>
+            <p>Payments and overdue balances for the selected period.</p>
+          </div>
+          <a class="btn btn-outline-earth btn-sm" href="mailto:reports@tenapay.ph?subject=November%202026%20payment%20report"><i class="bi bi-envelope" aria-hidden="true"></i>Email report</a>
+        </div>
+
+        <div class="ledger-list">
+          <div class="ledger-head" aria-hidden="true"><span>Tenant / unit</span><span>Property</span><span>Amount</span><span>Status / date</span></div>
+
+          <article class="transaction" data-property="jc" data-status="overdue">
+            <div class="person"><span class="person-avatar">MP</span><span><span class="person-name">Marco Pascual</span><span class="person-unit">Unit 1B</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,200 KES</span>
+            <span><span class="payment-status is-overdue">Overdue</span><span class="payment-date"><small>Due Nov 15</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="overdue">
+            <div class="person"><span class="person-avatar">GT</span><span><span class="person-name">Grace Tan</span><span class="person-unit">Unit 3A</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,240 KES</span>
+            <span><span class="payment-status is-overdue">Overdue</span><span class="payment-date"><small>Due Nov 15</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">JD</span><span><span class="person-name">John Doe</span><span class="person-unit">Unit 101</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,200 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">AS</span><span><span class="person-name">Amara Santos</span><span class="person-unit">Unit 102</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,150 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">JL</span><span><span class="person-name">Jonas Lim</span><span class="person-unit">Unit 2A</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,250 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">PN</span><span><span class="person-name">Priya Nair</span><span class="person-unit">Unit 2B</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,100 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">DO</span><span><span class="person-name">Daniel Okafor</span><span class="person-unit">Unit 2C</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,150 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">MR</span><span><span class="person-name">Maya Reyes</span><span class="person-unit">Unit 3B</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,300 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">LF</span><span><span class="person-name">Luis Fernandez</span><span class="person-unit">Unit 3C</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,170 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="jc" data-status="paid">
+            <div class="person"><span class="person-avatar">SD</span><span><span class="person-name">Sofia Dela Cruz</span><span class="person-unit">Unit 4C</span></span></div>
+            <span class="prop-name">J.Crown Apartments</span>
+            <span class="transaction-amount">1,200 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="cv" data-status="paid">
+            <div class="person"><span class="person-avatar">ER</span><span><span class="person-name">Elena Ramos</span><span class="person-unit">House 1</span></span></div>
+            <span class="prop-name">Casa Verde Homes</span>
+            <span class="transaction-amount">1,450 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="cv" data-status="paid">
+            <div class="person"><span class="person-avatar">SA</span><span><span class="person-name">Samuel Adeyemi</span><span class="person-unit">House 2</span></span></div>
+            <span class="prop-name">Casa Verde Homes</span>
+            <span class="transaction-amount">1,500 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <article class="transaction" data-property="cv" data-status="paid">
+            <div class="person"><span class="person-avatar">HK</span><span><span class="person-name">Hannah Kim</span><span class="person-unit">House 3</span></span></div>
+            <span class="prop-name">Casa Verde Homes</span>
+            <span class="transaction-amount">1,400 KES</span>
+            <span><span class="payment-status is-paid">Paid</span><span class="payment-date"><small>Nov 12</small></span></span>
+          </article>
+
+          <div class="period-empty"><i class="bi bi-calendar2-x" aria-hidden="true"></i>No sample transaction data for this period. The current report data is for November 2026.</div>
+          <div class="empty-state"><i class="bi bi-check-circle" aria-hidden="true"></i>No overdue rent at Casa Verde this month.</div>
+
+          <div class="ledger-foot">
+            <span>Showing <b class="visible-count"></b> transactions</span>
+            <span>November 2026 · <a href="mailto:reports@tenapay.ph?subject=Payment%20report%20question">Ask about this report</a></span>
+          </div>
+        </div>
+
+        <p class="report-note"><i class="bi bi-info-circle" aria-hidden="true"></i>Sample report data aligned with the tenant directory. Vacant units are excluded from rent billed; a connected Makazi Careaccount will show live payments.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>© 2026 Makazi Care· Landlord portal</span>
+      <span><i class="bi bi-envelope me-1" aria-hidden="true"></i><a href="mailto:hello@makazicare.com">hello@makazicare.com</a></span>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

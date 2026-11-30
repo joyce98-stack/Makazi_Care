@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MakaziCare — Relocation</title>
+  <meta name="theme-color" content="#FAF7F1" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..650;1,9..144,400..650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Bootstrap 5 + Bootstrap Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+ 
+  <link rel="stylesheet" href="style.css ">
+  <style>
+    
+  </style>
+</head>
+
+<body>
+  <!-- ============ NAVBAR ============ -->
+  <nav class="navbar navbar-expand-lg sticky-top" aria-label="Tenant navigation">
+    <div class="container">
+      <a class="navbar-brand d-flex align-items-center gap-2 me-4" href="tenanthomepage.html">
+        <span class="brand-mark"><i class="bi bi-house-door" aria-hidden="true"></i></span>
+        <span>
+          <span class="brand-name d-block">MAKAZI CARE</span>
+          <span class="brand-sub d-block">Tenant</span>
+        </span>
+      </a>
+
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#tenantNav"
+              aria-controls="tenantNav" aria-expanded="false" aria-label="Toggle navigation">
+        <i class="bi bi-list" aria-hidden="true"></i>
+      </button>
+
+      <div class="collapse navbar-collapse" id="tenantNav">
+        <ul class="navbar-nav me-auto gap-lg-1">
+          <li class="nav-item"><a class="nav-link" href="tenanthomepage.html">Home</a></li>
+          <li class="nav-item"><a class="nav-link" href="tenantreceipts.html">Receipts</a></li>
+          <li class="nav-item"><a class="nav-link" href="maintenance.html">Maintenance</a></li>
+          <li class="nav-item"><a class="nav-link active" aria-current="page" href="relocation.html">Relocation</a></li>
+        </ul>
+        <div class="d-flex align-items-center gap-2 mt-3 mt-lg-0">
+          <span class="avatar" aria-hidden="true">JD</span>
+          <span class="small fw-semibold">John Doe</span>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ============ CONTENT ============ -->
+  <main class="page" id="top">
+    <div class="container">
+      <div class="narrow">
+
+        <h1 class="page-title">Request a <em>relocation.</em></h1>
+        <p class="page-sub">Three quick steps. Your property manager, Mira, will take it from there.</p>
+
+        <!-- Confirmation (comes first in the DOM so the sibling selector can hide the form) -->
+        <section class="card-panel" id="relocation-sent" aria-labelledby="sentTitle">
+          <div class="sent">
+            <span class="sent-mark"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
+            <h2 id="sentTitle">Request sent.</h2>
+            <p>Mira will reply within one working day. Nothing changes until you both confirm.</p>
+            <span class="sent-ref">Reference R-1187</span>
+            <div class="mt-4">
+              <a class="btn btn-sage w-100" href="tenanthomepage.html">Back to home</a>
+            </div>
+          </div>
+        </section>
+
+        <!-- Form -->
+        <section class="card-panel form-panel" aria-label="Relocation request">
+          <form action="#relocation-sent" method="get">
+
+            <!-- Step 1 -->
+            <fieldset class="step">
+              <legend class="step-label"><span class="step-n">1</span>What kind of move?</legend>
+              <div class="choices">
+                <div>
+                  <input class="vh-radio" type="radio" name="move_type" id="moveInternal" value="another-unit" checked />
+                  <label class="choice" for="moveInternal">
+                    <span class="choice-icon"><i class="bi bi-arrow-left-right" aria-hidden="true"></i></span>
+                    <span><b>Another unit here</b><small>Stay at J.Crown Apartments</small></span>
+                    <span class="choice-tick"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
+                  </label>
+                </div>
+                <div>
+                  <input class="vh-radio" type="radio" name="move_type" id="moveExternal" value="another-property" />
+                  <label class="choice" for="moveExternal">
+                    <span class="choice-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+                    <span><b>Another property</b><small>Move to a different building</small></span>
+                    <span class="choice-tick"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
+                  </label>
+                </div>
+                <div>
+                  <input class="vh-radio" type="radio" name="move_type" id="moveOut" value="moving-out" />
+                  <label class="choice" for="moveOut">
+                    <span class="choice-icon"><i class="bi bi-box-seam" aria-hidden="true"></i></span>
+                    <span><b>Moving out</b><small>Please allow 30 days' notice</small></span>
+                    <span class="choice-tick"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
+                  </label>
+                </div>
+              </div>
+            </fieldset>
+
+            <!-- Step 2 -->
+            <div class="step">
+              <label class="step-label" for="moveDate"><span class="step-n">2</span>When would you like to move?</label>
+              <input class="form-control" type="date" id="moveDate" name="move_date" min="2026-12-01" required />
+            </div>
+
+            <!-- Step 3 -->
+            <div class="step">
+              <label class="step-label" for="moveNotes"><span class="step-n">3</span>Anything Mira should know? <span class="opt">Optional</span></label>
+              <textarea class="form-control" id="moveNotes" name="notes" maxlength="500"
+                        placeholder="e.g. I'd like a higher floor, or a second bedroom."></textarea>
+            </div>
+
+            <button class="btn btn-sage w-100 mt-4" type="submit">Send request</button>
+            <a class="cancel" href="tenanthomepage.html">Cancel</a>
+          </form>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="site-footer">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>© 2026 Makazi Care · Tenant portal</span>
+      <span><i class="bi bi-envelope me-1" aria-hidden="true"></i><a href="mailto:hello@makazicare.ph">hello@makazicare.ph</a></span>
+    </div>
+  </footer>
+
+  <!-- Bootstrap bundle (mobile navbar toggle only) -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

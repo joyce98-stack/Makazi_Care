@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Makazi Care — Manager Payments</title>
+  <meta name="theme-color" content="#FAF7F1" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..650;1,9..144,400..650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css">
+</head>
+ <style>
+    
+ </style>
+<body>
+  <nav class="navbar navbar-expand-lg sticky-top" aria-label="Manager navigation">
+    <div class="container">
+      <a class="navbar-brand d-flex align-items-center gap-2 me-3" href="propertymanager.html">
+        <span class="brand-mark"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+        <span><span class="brand-name">MAKAZI CARE</span><span class="brand-sub">Manager</span></span>
+      </a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#managerNav"
+              aria-controls="managerNav" aria-expanded="false" aria-label="Toggle navigation">
+        <i class="bi bi-list" aria-hidden="true"></i>
+      </button>
+      <div class="collapse navbar-collapse" id="managerNav">
+        <ul class="navbar-nav me-auto gap-lg-1">
+          <li class="nav-item"><a class="nav-link" href="propertymanager.html">Overview</a></li>
+          <li class="nav-item"><a class="nav-link" href="tenantslist.html">Tenants</a></li>
+          <li class="nav-item"><a class="nav-link active" aria-current="page" href="#payments">Payments</a></li>
+          <li class="nav-item"><a class="nav-link" href="propertymanager.html">Today's tasks</a></li>
+          <li class="nav-item"><a class="nav-link" href="pmpaymentreport.html">Payment report</a></li>
+        </ul>
+        <div class="d-flex align-items-center gap-2 mt-3 mt-lg-0">
+          <span class="avatar" aria-hidden="true">MC</span>
+          <span class="small fw-semibold">Mira Cruz</span>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <main class="page" id="managerReport">
+    <div class="container content-width">
+      <header class="d-flex flex-wrap align-items-end justify-content-between gap-3">
+        <div>
+          <p class="eyebrow">Collections desk</p>
+          <h1 class="page-title">Rent <em>payments.</em></h1>
+          <p class="page-sub"> <small>Review payment status across assigned properties and follow up when needed.</small></p>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="month-chip"><i class="bi bi-calendar3" aria-hidden="true"></i>November 2026</span>
+          <button class="btn btn-olive" type="button" data-bs-toggle="modal" data-bs-target="#recordModal">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>Record payment
+          </button>
+        </div>
+      </header>
+
+      <div id="entry-ready" role="status" tabindex="-1">
+        <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+        <div><b>Payment entry prepared.</b><p>This preview does not update the ledger or issue a receipt. Connect the payment service to save this record.</p></div>
+      </div>
+
+      <section class="summary" aria-label="November collections">
+        <div class="summary-item">
+          <span class="summary-label">Rent billed</span>
+          <span class="summary-value"><span class="value-all">16,310 KES</span><span class="value-jc">11,960 KES</span><span class="value-cv">4,350 KES</span></span>
+          <span class="summary-note">occupied units</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Collected</span>
+          <span class="summary-value"><span class="value-all">13,870 KES</span><span class="value-jc">9,520 KES</span><span class="value-cv">4,350 KES</span></span>
+          <span class="summary-note">rent payments received</span>
+        </div>
+        <div class="summary-item">
+          <span class="summary-label">Outstanding</span>
+          <span class="summary-value"><span class="value-all">2,440 KES</span><span class="value-jc">2,440 KES</span><span class="value-cv">0 KES</span></span>
+          <span class="summary-note"><span class="note-all">2 overdue tenants</span><span class="note-jc">2 overdue tenants</span><span class="note-cv">No overdue rent</span></span>
+        </div>
+      </section>
+
+      <section class="collection" aria-label="Collection progress">
+        <div class="collection-top">
+          <strong>November collection progress</strong>
+          <span><span class="rate-all">85%</span><span class="rate-jc">80%</span><span class="rate-cv">100%</span> collected</span>
+        </div>
+        <div class="progress-track" aria-hidden="true"><div class="progress-fill"></div></div>
+        <p class="collection-foot">Calculated from rent billed for occupied homes. Use the property filters below to narrow the ledger.</p>
+      </section>
+
+      <section class="filters" aria-label="Filter payment ledger">
+        <fieldset class="filter-group">
+          <legend>Property</legend>
+          <div class="filter-options">
+            <input class="filter-input" type="radio" name="property" id="propertyAll" checked />
+            <label class="filter-label" for="propertyAll">All</label>
+            <input class="filter-input" type="radio" name="property" id="propertyJc" />
+            <label class="filter-label" for="propertyJc">J.Crown</label>
+            <input class="filter-input" type="radio" name="property" id="propertyCv" />
+            <label class="filter-label" for="propertyCv">Casa Verde</label>
+          </div>
+        </fieldset>
+        <fieldset class="filter-group">
+          <legend>Status</legend>
+          <div class="filter-options">
+            <input class="filter-input" type="radio" name="status" id="statusAll" checked />
+            <label class="filter-label" for="statusAll">All</label>
+            <input class="filter-input" type="radio" name="status" id="statusPaid" />
+            <label class="filter-label" for="statusPaid">Paid</label>
+            <input class="filter-input" type="radio" name="status" id="statusOverdue" />
+            <label class="filter-label" for="statusOverdue">Overdue</label>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="ledger-section" id="payments" aria-labelledby="ledgerTitle">
+        <div class="ledger-heading">
+          <div>
+            <h2 id="ledgerTitle">Rent ledger</h2>
+            <p>November payments and overdue balances by tenant.</p>
+          </div>
+          <a class="btn btn-outline-earth btn-sm" href="pmpaymentreport.html"><i class="bi bi-bar-chart-line" aria-hidden="true"></i>Open payment report</a>
+        </div>
+
+        <div class="ledger">
+          <div class="ledger-head" aria-hidden="true"><span>Tenant / unit</span><span>Property</span><span>Rent</span><span>Payment date</span><span>Status / action</span></div>
+
+          <article class="payment-row" data-property="jc" data-status="overdue">
+            <div class="resident"><span class="resident-avatar">MP</span><span><span class="resident-name">Marco Pascual</span><span class="resident-unit">Unit 1B</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,200 KES</span>
+            <span class="payment-date">Not received<small>Due Nov 15</small></span>
+            <span><span class="status-chip status-overdue">Overdue</span><a class="action-link d-block mt-1" href="mailto:marco.p@example.com?subject=Friendly%20rent%20reminder%20-%20Unit%201B">Send reminder</a></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="overdue">
+            <div class="resident"><span class="resident-avatar">GT</span><span><span class="resident-name">Grace Tan</span><span class="resident-unit">Unit 3A</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,240 KES</span>
+            <span class="payment-date">Not received<small>Due Nov 15</small></span>
+            <span><span class="status-chip status-overdue">Overdue</span><a class="action-link d-block mt-1" href="mailto:grace.tan@example.com?subject=Friendly%20rent%20reminder%20-%20Unit%203A">Send reminder</a></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">JD</span><span><span class="resident-name">John Doe</span><span class="resident-unit">Unit 101</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,200 KES</span>
+            <span class="payment-date">Nov 12<small>Bank transfer</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">AS</span><span><span class="resident-name">Amara Santos</span><span class="resident-unit">Unit 102</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,150 KES</span>
+            <span class="payment-date">Nov 12<small>M-pesa</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">JL</span><span><span class="resident-name">Jonas Lim</span><span class="resident-unit">Unit 2A</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,250 KES</span>
+            <span class="payment-date">Nov 12<small>Bank transfer</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">PN</span><span><span class="resident-name">Priya Nair</span><span class="resident-unit">Unit 2B</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,100 KES</span>
+            <span class="payment-date">Nov 12<small>Card</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">DO</span><span><span class="resident-name">Daniel Okafor</span><span class="resident-unit">Unit 2C</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,150 KES</span>
+            <span class="payment-date">Nov 12<small>Bank transfer</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">MR</span><span><span class="resident-name">Maya Reyes</span><span class="resident-unit">Unit 3B</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,300 KES</span>
+            <span class="payment-date">Nov 12<small>M-pesa</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">LF</span><span><span class="resident-name">Luis Fernandez</span><span class="resident-unit">Unit 3C</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,170 KES</span>
+            <span class="payment-date">Nov 12<small>Bank transfer</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="jc" data-status="paid">
+            <div class="resident"><span class="resident-avatar">SD</span><span><span class="resident-name">Sofia Dela Cruz</span><span class="resident-unit">Unit 4C</span></span></div>
+            <span class="property-name">J.Crown Apartments</span>
+            <span class="payment-amount">1,200 KES</span>
+            <span class="payment-date">Nov 12<small>M-pesa</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="cv" data-status="paid">
+            <div class="resident"><span class="resident-avatar">ER</span><span><span class="resident-name">Elena Ramos</span><span class="resident-unit">House 1</span></span></div>
+            <span class="property-name">Casa Verde Homes</span>
+            <span class="payment-amount">1,450 KES</span>
+            <span class="payment-date">Nov 12<small>Bank transfer</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="cv" data-status="paid">
+            <div class="resident"><span class="resident-avatar">SA</span><span><span class="resident-name">Samuel Adeyemi</span><span class="resident-unit">House 2</span></span></div>
+            <span class="property-name">Casa Verde Homes</span>
+            <span class="payment-amount">1,500 KES</span>
+            <span class="payment-date">Nov 12<small>M-pesa</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <article class="payment-row" data-property="cv" data-status="paid">
+            <div class="resident"><span class="resident-avatar">HK</span><span><span class="resident-name">Hannah Kim</span><span class="resident-unit">House 3</span></span></div>
+            <span class="property-name">Casa Verde Homes</span>
+            <span class="payment-amount">1,400 KES</span>
+            <span class="payment-date">Nov 12<small>Bank transfer</small></span>
+            <span><span class="status-chip status-paid">Paid</span></span>
+          </article>
+
+          <div class="empty-state"><i class="bi bi-check-circle" aria-hidden="true"></i>No overdue rent at Casa Verde this month.</div>
+          <div class="ledger-foot">
+            <span>Showing <b class="visible-count"></b> payments</span>
+            <span><a href="tenantslist.html">Open tenant directory</a></span>
+          </div>
+        </div>
+
+        <p class="page-note"><i class="bi bi-info-circle" aria-hidden="true"></i>Sample ledger data aligned with the tenant directory. Record-payment controls are a preview and will not update receipts until connected to a payment backend.</p>
+      </section>
+    </div>
+  </main>
+
+  <!-- Record payment modal -->
+  <div class="modal fade" id="recordModal" tabindex="-1" aria-labelledby="recordTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title mb-1" id="recordTitle">Record a payment</h2>
+            <p class="small text-secondary mb-0">Add an offline payment to a tenant's ledger.</p>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <form action="#entry-ready" method="get">
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label" for="tenantSelect">Tenant</label>
+              <select class="form-select" id="tenantSelect" required>
+                <option value="" selected disabled>Select a tenant</option>
+                <option>Marco Pascual · Unit 1B · J.Crown</option>
+                <option>Grace Tan · Unit 3A · J.Crown</option>
+                <option>John Doe · Unit 101 · J.Crown</option>
+                <option>Elena Ramos · House 1 · Casa Verde</option>
+                <option>Other tenant...</option>
+              </select>
+            </div>
+            <div class="row g-3">
+              <div class="col-sm-6">
+                <label class="form-label" for="amount">Amount received</label>
+                <div class="input-group">
+                  <span class="input-group-text">KES</span>
+                  <input class="form-control" id="amount" type="number" min="1" step="1" inputmode="decimal" placeholder="0.00" required />
+                </div>
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label" for="method">Payment method</label>
+                <select class="form-select" id="method" required>
+                  <option value="" selected disabled>Select method</option>
+                  <option>Cash</option>
+                  <option>Bank transfer</option>
+                  <option>M-pesa</option>
+                  <option>Card</option>
+                </select>
+              </div>
+            </div>
+            <div class="mt-3">
+              <label class="form-label" for="receivedDate">Received on</label>
+              <input class="form-control" id="receivedDate" type="date" required />
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-outline-earth" type="button" data-bs-dismiss="modal">Cancel</button>
+            <button class="btn btn-olive" type="submit"><i class="bi bi-check2" aria-hidden="true"></i>Prepare entry</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>© 2026 Makazi Care · Property manager portal</span>
+      <span><i class="bi bi-envelope me-1" aria-hidden="true"></i><a href="mailto:hello@makazicare.com">hello@makazicare.com</a></span>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

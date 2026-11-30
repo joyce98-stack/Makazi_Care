@@ -1,0 +1,486 @@
+/* Makazi Care - connects the static pages to the Django API.
+   Plain JavaScript: every page loads this file and the matching handler (H[page]) runs. */
+(function () {
+  "use strict";
+  const API = window.MAKAZI_API || "http://localhost:8000/api";
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const money = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 }) + " KES";
+  const toDate = (iso) => (iso ? new Date(iso.length === 10 ? iso + "T00:00:00" : iso) : null);
+  const fmt = (iso, y) => (iso ? toDate(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(y ? { year: "numeric" } : {}) }) : "—");
+  const initials = (n) => String(n || "?").split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const HOME = { landlord: "landlordhomepage.html", manager: "propertymanager.html", tenant: "tenanthomepage.html", admin: "adminhomepage.html" };
+  const page = (location.pathname.split("/").pop() || "landingpage.html").replace(".html", "");
+  const ACCESS = {
+    adminhomepage: ["admin"], landlordhomepage: ["landlord"], collections: ["landlord"], paymentreport: ["landlord"], propertymanagerlist: ["landlord"],
+    apartments: ["landlord", "manager"], tenantslist: ["landlord", "manager"], extensionrequests: ["landlord", "manager"],
+    propertymanager: ["manager"], pmpaymentreport: ["manager"], pmrequests: ["manager"], "manager-profile": ["manager"],
+    tenanthomepage: ["tenant"], tenantreceipts: ["tenant"], extension: ["tenant"], relocation: ["tenant"], maintenance: ["tenant"],
+  };
+  const user = () => { try { return JSON.parse(localStorage.getItem("user")); } catch { return null; } };
+  const logout = () => { localStorage.clear(); location.href = "authpage.html"; };
+  const setSession = (r) => { localStorage.setItem("token", r.token); localStorage.setItem("user", JSON.stringify(r.user)); location.href = HOME[r.user.role]; };
+
+  async function api(path, opt = {}) {
+    const headers = { "Content-Type": "application/json" };
+    const t = localStorage.getItem("token");
+    if (t) headers.Authorization = "Token " + t;
+    let res;
+    try { res = await fetch(API + path, { method: opt.method || "GET", headers, body: opt.body ? JSON.stringify(opt.body) : undefined }); }
+    catch { throw new Error("Cannot reach the server. Is the Django backend running on port 8000?"); }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && ACCESS[page]) logout();
+    if (!res.ok) throw new Error(data.detail || (typeof data === "object" ? Object.values(data).flat().join(" ") : "Request failed"));
+    return data;
+  }
+  function notice(host, msg, ok) {
+    let n = $(".js-notice", host);
+    if (!n) { n = document.createElement("div"); n.setAttribute("role", "alert"); host.prepend(n); }
+    n.className = "js-notice alert mt-3 alert-" + (ok ? "success" : "danger");
+    n.style.wordBreak = "break-word"; n.textContent = msg;
+  }
+  function onSubmit(form, fn) {
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const b = $("[type=submit]", form); if (b) b.disabled = true;
+      try { await fn(Object.fromEntries(new FormData(form)), form); } catch (x) { notice(form, x.message, false); } finally { if (b) b.disabled = false; }
+    });
+  }
+  const checked = (name) => $$(`input[name="${name}"]:checked`).map((i) => i.value);
+  const show = (el, text) => { if (!el) return; if (text) { const s = $("span", el) || el; s.innerHTML = text; } el.style.display = "flex"; el.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  const closeModal = (el) => { if (window.bootstrap && el) (bootstrap.Modal.getInstance(el) || new bootstrap.Modal(el)).hide(); };
+  const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+  // ---------- page chrome: user name, avatar and a log-out link
+  function chrome() {
+    const u = user(); if (!u) return;
+    $$(".avatar, .manager-avatar").forEach((a) => { a.textContent = initials(u.name); const n = a.nextElementSibling; if (n) n.textContent = u.name; });
+    const nav = $$(".navbar-nav").pop();
+    if (nav && $(".navbar")) {
+      const li = document.createElement("li"); li.className = "nav-item";
+      li.innerHTML = '<a class="nav-link" href="#">Log out</a>'; li.firstChild.addEventListener("click", (e) => { e.preventDefault(); logout(); });
+      nav.appendChild(li);
+    }
+  }
+  // Property filter pills (replace the sample "J.Crown / Casa Verde" pills with the user's real properties)
+  function propertyPills(fieldset, props, onChange, cls = { input: "filter-input", label: "filter-label", wrap: ".filter-options" }) {
+    const box = $(cls.wrap, fieldset); if (!box) return;
+    box.innerHTML = `<input class="${cls.input}" type="radio" name="property" id="prop-all" value="" checked /><label class="${cls.label}" for="prop-all">All</label>` +
+      props.map((p) => `<input class="${cls.input}" type="radio" name="property" id="prop-${p.id}" value="${p.id}" /><label class="${cls.label}" for="prop-${p.id}">${esc(p.name)}</label>`).join("");
+    $$("input", box).forEach((i) => i.addEventListener("change", () => onChange(i.value)));
+  }
+  const readState = (name) => ($(`input[name="${name}"]:checked`) || {}).value || "";
+
+  const H = {};
+
+  // ================================================== sign in / sign up / recovery
+  H.authpage = () => onSubmit($("#loginForm"), async (v) => setSession(await api("/auth/login/", { method: "POST", body: { email: v.email, password: v.password, role: v.role } })));
+  H["landlord-register"] = () => onSubmit($("#landlordRegisterForm"), async (v) => setSession(await api("/auth/register/landlord/", { method: "POST", body: v })));
+  H["manager-register"] = () => onSubmit($("#managerRegisterForm"), async (v) =>
+    setSession(await api("/auth/register/manager/", { method: "POST", body: { ...v, skills: checked("managerSkill"), propertyTypes: checked("managerPropertyType"), listed: $("#managerListed").checked } })));
+  H["admin-register"] = () => onSubmit($("#adminRegistrationForm"), async (v, f) => {
+    await api("/auth/register/admin/", { method: "POST", body: v });
+    notice(f, "Administrator created. Redirecting to sign in…", true); setTimeout(() => (location.href = "authpage.html"), 1500);
+  });
+  H["forgot-password"] = () => onSubmit($("#forgotPasswordForm"), async (v, f) => {
+    const r = await api("/auth/forgot/", { method: "POST", body: { email: v.email } }); notice(f, r.detail, true);
+  });
+  H["password-reset"] = () => onSubmit($("#passwordResetForm"), async (v, f) => {
+    const q = new URLSearchParams(location.search);
+    const r = await api("/auth/reset/", { method: "POST", body: { uid: q.get("uid"), token: q.get("token"), password: v.password, confirmPassword: v.confirmPassword } });
+    notice(f, r.detail + " Redirecting to sign in…", true); setTimeout(() => (location.href = "authpage.html"), 1500);
+  });
+  function accept(formId, pw, pw2, msgId) {
+    const token = new URLSearchParams(location.search).get("token"), msg = $(msgId), form = $(formId);
+    api(`/invites/${token}/`).then((i) => { $("h1").textContent = `Welcome, ${i.name}.`; }).catch((e) => { msg.textContent = e.message; msg.className = "mt-3 text-danger"; form.hidden = true; });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if ($(pw).value !== $(pw2).value) { msg.textContent = "Passwords do not match."; msg.className = "mt-3 text-danger"; return; }
+      try { setSession(await api(`/invites/${token}/`, { method: "POST", body: { password: $(pw).value } })); }
+      catch (x) { msg.textContent = x.message; msg.className = "mt-3 text-danger"; }
+    });
+  }
+  H["tenant-accept"] = () => accept("#tenantAcceptForm", "#tenantPassword", "#tenantPasswordConfirm", "#tenantAcceptMessage");
+  H["manager-accept"] = () => accept("#managerAcceptForm", "#managerPassword", "#managerPasswordConfirm", "#managerAcceptMessage");
+
+  // ================================================== tenant
+  H.tenanthomepage = async () => {
+    const t = await api("/tenant/home/"), set = (id, v) => { const e = $("#" + id); if (e) e.textContent = v; };
+    $("#tenantPropertyName").textContent = t.property || "No home assigned yet";
+    $("#tenantPropertyAddress").innerHTML = `<i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${esc(t.location || "Location not set")}`;
+    const img = $("#tenantPropertyPhoto"); if (t.photo) img.src = t.photo; else img.style.display = "none";
+    $("#tenantUnitTag").innerHTML = `<i class="bi bi-door-open" aria-hidden="true"></i> ${esc(t.unit ? "Unit " + t.unit + (t.house_type ? " · " + t.house_type : "") : "Unit details pending")}`;
+    set("tenantFullName", t.name); set("tenantUnit", t.unit || "—"); set("tenantLeaseDate", fmt(t.move_in, true)); set("tenantRent", money(t.rent));
+    set("tenantDueDate", t.due_date ? fmt(t.due_date, true) : "Not set"); set("tenantDueNote", t.due_date ? "Balance " + money(t.balance) : "No rent due right now");
+    set("tenantPropertyManager", t.manager || "Not assigned");
+    set("tenantMpesaDetails", t.shortcode ? `PayBill ${t.shortcode} · Account ${t.ref}` : "PayBill details are not set up yet.");
+    if (t.bank_name) { set("tenantBankName", t.bank_name); set("tenantBankAccountName", t.bank_account_name); set("tenantBankAccountNumber", "Acc. no. " + t.bank_account_number + " · Ref " + t.ref); }
+    $("#tenant-dashboard-main").hidden = false;
+  };
+
+  H.tenantreceipts = async () => {
+    const r = await api("/tenant/receipts/"), list = $(".receipts");
+    $(".page-sub").innerHTML = `Every rent payment for <br> Unit ${esc(r.unit || "—")}, kept in one place.`;
+    const last = r.payments[0];
+    $(".latest-amount").textContent = last ? money(last.amount) : "No payments yet";
+    $(".latest-desc").textContent = last ? `${last.covers} rent, paid on ${fmt(last.paid_at)}` : "Your payments will appear here once received.";
+    $(".latest-foot b").textContent = r.next_due ? fmt(r.next_due, true) : "—";
+    $(".paid-chip").innerHTML = r.balance > 0 ? `<i class="bi bi-hourglass-split"></i>Balance ${money(r.balance)}` : '<i class="bi bi-shield-check"></i>Paid in full';
+    $(".section-head span").textContent = "Recent payments";
+    $$("details.receipt, .list-foot", list).forEach((e) => e.remove());
+    list.insertAdjacentHTML("afterbegin", r.payments.map((p, i) => `<details class="receipt"${i === 0 ? " open" : ""}><summary>
+      <span class="r-icon"><i class="bi bi-receipt"></i></span><span><span class="r-month">${esc(p.covers)}</span><span class="r-date">Paid ${fmt(p.paid_at)} · ${p.method === "paybill" ? "M-Pesa PayBill" : esc(p.method)}</span></span>
+      <span class="r-amount">${money(p.amount)}</span><span class="chev"><i class="bi bi-chevron-down"></i></span></summary>
+      <div class="r-body"><dl class="r-grid"><div><dt>Receipt no.</dt><dd>${esc(p.receipt)}</dd></div><div><dt>Covers</dt><dd>${esc(p.covers)}</dd></div>
+      <div><dt>Paid via</dt><dd>${p.method === "paybill" ? "M-Pesa PayBill" : esc(p.method)}</dd></div><div><dt>Unit</dt><dd>${esc(r.unit)} · ${esc(r.property)}</dd></div></dl>
+      <div class="r-actions"><a class="btn btn-sage btn-sm" href="mailto:?subject=Receipt%20${encodeURIComponent(p.receipt)}"><i class="bi bi-envelope"></i>Email copy</a></div></div></details>`).join("") || '<p class="text-muted p-3">No payments yet.</p>');
+    list.insertAdjacentHTML("beforeend", `<div class="list-foot"><span>Total in this list</span><b>${money(r.payments.reduce((a, p) => a + p.amount, 0))}</b></div>`);
+  };
+
+  H.extension = async () => {
+    const [home, list] = await Promise.all([api("/tenant/home/"), api("/extensions/")]);
+    $(".rent-banner-info small").textContent = `Unit ${home.unit} · ${home.property}`; $(".rent-banner-info b").textContent = money(home.rent) + " / month";
+    $(".rent-banner-due b").textContent = home.due_date ? fmt(home.due_date, true) : "Not set";
+    const hc = $(".history-card"), prev = list.find((x) => x.status !== "pending");
+    if (hc) { if (!prev) hc.remove(); else { $(".history-info b", hc).textContent = `Past extension · ${fmt(prev.created, true)}`; $(".history-info span", hc).textContent = `Requested ${prev.extra_days} extra days`; $(".chip-approved", hc).textContent = prev.status; } }
+    onSubmit($(".form-panel form"), async (v, f) => {
+      const days = { ext7: 7, ext10: 10, extCustom: 14 }[$('input[name="extension_date"]:checked').id] || 7;
+      await api("/extensions/", { method: "POST", body: { days, plan: v.plan, reason: $("#reasonSelect").selectedOptions[0].textContent, notes: v.notes } });
+      location.hash = "#extension-sent";
+    });
+  };
+
+  H.relocation = () => onSubmit($(".form-panel form"), async (v) => { await api("/relocations/", { method: "POST", body: v }); location.hash = "#relocation-sent"; });
+
+  const TICKET_ICON = { plumb: "droplet", elec: "lightning-charge", air: "snow2", appl: "plug", pest: "bug", other: "tools" };
+  const iconFor = (c) => TICKET_ICON[Object.keys(TICKET_ICON).find((k) => String(c).toLowerCase().includes(k))] || "tools";
+  const STEPS = ["new", "scheduled", "in_progress", "resolved"];
+  H.maintenance = async () => {
+    const box = $("details.ticket")?.parentElement;
+    const draw = async () => {
+      const list = await api("/maintenance/");
+      if (!box) return;
+      box.innerHTML = list.map((m) => {
+        const at = STEPS.indexOf(m.status), done = m.status === "resolved";
+        const steps = [["Received", fmt(m.created)], ["Scheduled", m.visit_date ? fmt(m.visit_date) : "—"], ["In progress", "—"], ["Resolved", done ? "Done" : "—"]]
+          .map(([l, d], i) => `<div class="tstep ${i < at || done ? "done" : i === at ? "current" : "future"}"><span class="dot">${i < at || done ? '<i class="bi bi-check-lg"></i>' : ""}</span><b>${l}</b><span>${d}</span></div>`).join("");
+        return `<details class="ticket" data-s="${done ? "resolved" : "active"}"><summary><span class="t-icon tint-sage"><i class="bi bi-${iconFor(m.category)}"></i></span>
+          <span><span class="t-title">${esc(m.title)}</span><span class="t-meta">${m.code} · Reported ${fmt(m.created)}${m.category ? " · " + esc(m.category) : ""}</span></span>
+          <span class="chip ${done ? "chip-done" : "chip-open"}">${{ new: "Needs review", scheduled: "Scheduled", in_progress: "In progress", resolved: "Resolved" }[m.status]}</span><span class="chev"><i class="bi bi-chevron-down"></i></span></summary>
+          <div class="t-body"><div class="timeline">${steps}</div><dl class="t-grid mb-0"><div><dt>Visit booked</dt><dd>${m.visit_date ? fmt(m.visit_date) + " · " + esc(m.visit_slot) : "Not scheduled yet"}</dd></div>
+          <div><dt>Priority</dt><dd>${esc(m.urgency || "Normal")}</dd></div>${m.note ? `<p class="t-note mb-0"><i class="bi bi-chat-square-quote"></i><b>${esc(m.manager || "Manager")}:</b> ${esc(m.note)}</p>` : ""}</dl></div></details>`;
+      }).join("") || '<p class="text-muted">No requests yet.</p>';
+    };
+    draw();
+    onSubmit($(".form-body"), async (v) => {
+      await api("/maintenance/", { method: "POST", body: { title: v.title, description: v.description, category: v.category, urgency: v.urgency, access_ok: !!v.access_ok, phone: v.phone, visit_date: v.visit_date, visit_slot: v.visit_slot } });
+      location.hash = "#request-sent"; draw();
+    });
+  };
+
+  // ================================================== landlord / manager dashboards
+  const DASH = async () => {
+    const d = await api("/dashboard/"), p = d.property;
+    return { d, p };
+  };
+  H.landlordhomepage = async () => {
+    const { d, p } = await DASH();
+    $("#landlord-dashboard-main").hidden = false;
+    const w = (p ? p.name : "No property yet").split(" "), last = w.pop();
+    $(".property-name").innerHTML = `${esc(w.join(" "))} <em>${esc(last)}</em>`;
+    $(".property-address").innerHTML = `<i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${esc(p ? p.location : "Add your first apartment to get started")}`;
+    $(".photo-tag").innerHTML = `<i class="bi bi-buildings"></i> ${esc(p ? p.name : "Apartments")}`;
+    const img = $(".property-photo img"); if (p && p.photo) img.src = p.photo; else img.style.display = "none";
+    const nums = $$(".unit-stat b"); if (p) { nums[0].textContent = p.units; nums[1].textContent = p.occupied; nums[2].textContent = p.vacant; }
+    $(".panel-head .status").textContent = d.month;
+    const fill = $(".ring .fill"), C = 2 * Math.PI * 84;
+    fill.style.animation = "none"; fill.style.strokeDasharray = C; fill.style.strokeDashoffset = C * (1 - d.rate / 100);
+    $(".ring-center b").textContent = d.rate + "%";
+    const m = $$(".metric"), avg = d.unit_count ? d.expected / Math.max(1, d.units_paid + d.units_open) : 0;
+    m[0].querySelector(".metric-sub").textContent = `${d.units_paid + d.units_open} units · average ${money(avg)}`; m[0].querySelector(".metric-value").textContent = money(d.expected);
+    m[1].querySelector(".metric-sub").textContent = `${d.units_paid} units paid so far`; m[1].querySelector(".metric-value").textContent = money(d.collected);
+    m[2].querySelector(".metric-sub").textContent = `${d.units_open} units outstanding`; m[2].querySelector(".metric-value").textContent = money(d.balance);
+    $(".panel-foot").innerHTML = `<i class="bi bi-bell me-1"></i>${d.pending_extensions} extension request${d.pending_extensions === 1 ? "" : "s"} pending · <a href="extensionrequests.html">Review extension requests</a>`;
+  };
+  H.propertymanager = async () => {
+    const { d, p } = await DASH(), u = user(), hr = new Date().getHours();
+    $("h1").innerHTML = `Good ${hr < 12 ? "morning" : hr < 17 ? "afternoon" : "evening"}, <em>${esc(u.name.split(" ")[0])}.</em>`;
+    const box = $("#properties");
+    $(".section-heading", box).textContent = p ? p.name : "No property assigned yet";
+    const img = $(".property-visual img"); if (p && p.photo) img.src = p.photo; else img.style.display = "none";
+    $(".property-caption strong").innerHTML = `<i class="bi bi-geo-alt me-1"></i>${esc(p ? p.location : "—")}`;
+    $(".property-caption span").textContent = p ? `${p.occupied} of ${p.units} units occupied` : "";
+    $(".payments-copy").textContent = d.month + " collection";
+    $(".payment-figure").textContent = money(d.collected);
+    const labels = $$(".payment-label"); labels[0].textContent = `collected of ${money(d.expected)} expected`; labels[1].textContent = `${money(d.balance)} outstanding`;
+    $(".progress-bar").style.width = d.rate + "%"; $(".progress").setAttribute("aria-valuenow", d.rate);
+    const items = [...d.requests.map((r) => ({ icon: "tools", t: "Review maintenance request", s: `Unit ${r.unit} · ${r.title}`, x: `${r.tenant} reported: ${r.title}. ${r.note || ""}` })),
+      ...d.overdue.map((r) => ({ icon: "wallet2 warm", t: "Follow up on rent", s: `Unit ${r.unit} · Overdue`, x: `${r.tenant} has not paid ${money(r.amount)} (due ${fmt(r.due)}). <a href="pmpaymentreport.html">Open the payment ledger</a>.` }))];
+    $(".desk-header p").textContent = items.length ? `${items.length} update${items.length === 1 ? "" : "s"} to follow up on.` : "Nothing needs your attention right now.";
+    $$("details.work-item").forEach((e) => e.remove());
+    $(".desk").insertAdjacentHTML("beforeend", items.map((i) => `<details class="work-item"><summary><span class="task-icon${i.icon.includes("warm") ? " warm" : ""}"><i class="bi bi-${i.icon.split(" ")[0]}"></i></span>
+      <span class="task-text"><strong>${esc(i.t)}</strong><small>${esc(i.s)}</small></span><i class="bi bi-chevron-down task-chevron"></i></summary><div class="task-detail">${i.x.includes("<a") ? i.x.replace(/^([^<]*)/, (m) => esc(m)) : esc(i.x)}</div></details>`).join(""));
+  };
+
+  // ================================================== apartments
+  const aptCard = (p) => `<article class="apt"><div class="apt-photo">${p.photo ? `<img src="${esc(p.photo)}" alt="${esc(p.name)}">` : '<div class="apt-photo-placeholder"><i class="bi bi-buildings"></i></div>'}</div>
+    <div class="apt-body"><h2 class="apt-name">${esc(p.name)}</h2><p class="apt-meta"><i class="bi bi-geo-alt"></i> ${esc(p.location)}<span class="sep">·</span>${p.units} ${p.category === "house" ? "houses" : "units"}<span class="sep">·</span>${p.occupied} occupied</p>
+    <table class="types"><thead><tr><th>House type</th><th>Count</th><th>Price / month</th></tr></thead><tbody>${p.types.map((t) => `<tr><td class="type">${esc(t.type)}</td><td>${t.count}</td><td class="price">${money(t.price)}</td></tr>`).join("")}</tbody>
+    <tfoot><tr><td>Total</td><td class="num">${p.units}</td><td></td></tr></tfoot></table></div></article>`;
+  H.apartments = async () => {
+    const box = $(".apartments"), landlord = user().role === "landlord";
+    const draw = async () => {
+      const list = await api("/properties/");
+      box.setAttribute("aria-busy", "false");
+      box.innerHTML = list.map(aptCard).join("") || '<p class="app-data-panel">No apartments yet.</p>';
+      if (landlord) box.insertAdjacentHTML("beforeend", '<button class="add-card" type="button" data-bs-toggle="modal" data-bs-target="#addModal"><span class="add-icon"><i class="bi bi-plus-lg"></i></span><b>Add an apartment</b><small>Name, location and house types</small></button>');
+    };
+    await draw();
+    if (!landlord) { $$('[data-bs-target="#addModal"]').forEach((b) => b.remove()); return; }
+    const form = $("#addModal form");
+    onSubmit(form, async (v) => {
+      let photo = v.photo_url || "";
+      const file = $("#aptPhotoFile").files[0];
+      if (file) {
+        if (file.size > 1.5e6) throw new Error("Photo is too large (max 1.5 MB). Use a smaller image or a photo URL.");
+        photo = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+      }
+      const types = [1, 2, 3].map((i) => ({ type: v["house_type_" + i], count: v["house_count_" + i], price: v["house_price_" + i] })).filter((t) => t.type);
+      const p = await api("/properties/", { method: "POST", body: { name: v.apartment_name, location: v.location, category: v.property_category, photo, types } });
+      form.reset(); closeModal($("#addModal")); await draw();
+      show($("#apartment-added"), `${esc(p.name)} added with ${p.units} units.`);
+    });
+  };
+
+  // ================================================== tenants list + invite tenant
+  function modal(id, title, body) {
+    document.body.insertAdjacentHTML("beforeend", `<div class="modal fade" id="${id}" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title">${title}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">${body}</div></div></div></div>`);
+    return $("#" + id);
+  }
+  H.tenantslist = async () => {
+    const [data, props] = await Promise.all([api("/tenants/"), api("/properties/")]);
+    const T = data.tenants;
+    $$(".portal-switch").forEach((e) => e.remove());
+    const stats = $$(".stats .stat b");
+    stats[0].textContent = T.length; stats[1].textContent = data.rent_roll.toLocaleString(); stats[2].textContent = data.outstanding.toLocaleString();
+    $$(".stats .stat")[2].querySelector("div > span").textContent = `Outstanding · ${data.overdue_units} unit${data.overdue_units === 1 ? "" : "s"}`;
+    $(".panel-head .status").textContent = `${data.properties.length} propert${data.properties.length === 1 ? "y" : "ies"} · ${MONTHS[new Date().getMonth()].slice(0, 3)} ${new Date().getFullYear()}`;
+    const rank = (key, dir = 1) => { const s = [...T].sort((a, b) => (a[key] > b[key] ? dir : -dir)); return new Map(s.map((t, i) => [t.id, i + 1])); };
+    const rU = rank("unit"), rN = rank("name"), rR = rank("rent"), rD = rank("since", -1);
+    const diff = (iso) => { const m = Math.max(1, Math.round((Date.now() - toDate(iso)) / 2.63e9)); return m >= 12 ? Math.floor(m / 12) + " yrs" : m + " mos"; };
+    $(".rows").innerHTML = T.map((t) => `<details class="trow" data-p="${t.property_id}" data-s="${t.status}" style="--u:${rU.get(t.id)}; --n:${rN.get(t.id)}; --r:${rR.get(t.id)}; --d:${rD.get(t.id)};"><summary>
+      <span class="c-unit"><span class="unit-badge">${esc(t.unit || "—")}</span></span><span class="who"><span class="who-avatar">${initials(t.name)}</span><span class="text-truncate"><b>${esc(t.name)}</b><span>${esc(t.property)}</span></span></span>
+      <span class="c-meta"><span class="c-rent"><b>${t.rent.toLocaleString()}</b> <span>/mo</span></span><span class="c-date"><b>${fmt(t.since, true)}</b><span>${diff(t.since)}</span></span>
+      <span class="c-status"><span class="chip ${t.status === "paid" ? "chip-paid" : "chip-over"}">${t.status === "paid" ? "Paid" : "Overdue"}</span></span></span><span class="chev"><i class="bi bi-chevron-down"></i></span></summary>
+      <div class="tdetail"><dl class="tdetail-grid mb-0"><div><dt>Contact</dt><dd><a href="mailto:${esc(t.email)}">${esc(t.email)}</a>${t.phone ? `<br><a href="tel:${esc(t.phone)}">${esc(t.phone)}</a>` : ""}</dd></div>
+      <div><dt>Payment ref</dt><dd>${esc(t.ref)}</dd></div><div class="tactions"><a class="btn btn-sage btn-sm" href="mailto:${esc(t.email)}"><i class="bi bi-envelope"></i>Email ${esc(t.name.split(" ")[0])}</a></div></dl></div></details>`).join("")
+      || '<p class="p-3 text-muted">No tenants yet. Use “Invite tenant” to add one.</p>';
+    // property pills: rebuild with the real properties, filter with JS
+    const bar = $(".toolbar"), firstSep = $(".sep", bar);
+    $$('input[name="fprop"], label.pill', bar).forEach((e) => { if (e.matches('[name="fprop"]') || e.getAttribute("for")?.startsWith("f")) e.remove(); });
+    const pills = `<input class="vh-radio" type="radio" name="fprop" id="fAll" value="" checked /><label class="pill" for="fAll">All <span class="n">${T.length}</span></label>` +
+      data.properties.map((p) => `<input class="vh-radio" type="radio" name="fprop" id="fp${p.id}" value="${p.id}" /><label class="pill" for="fp${p.id}">${esc(p.name)} <span class="n">${T.filter((t) => t.property_id === p.id).length}</span></label>`).join("");
+    firstSep.insertAdjacentHTML("beforebegin", pills);
+    $$('input[name="fprop"]', bar).forEach((i) => i.addEventListener("change", () => $$(".trow").forEach((r) => (r.hidden = !!i.value && r.dataset.p !== i.value))));
+    $$("#sPaid ~ label .n, label[for=sPaid] .n").forEach((n) => (n.textContent = T.filter((t) => t.status === "paid").length));
+    $$("label[for=sOver] .n").forEach((n) => (n.textContent = T.filter((t) => t.status === "overdue").length));
+    $(".css-note")?.remove();
+    // invite tenant
+    const vacant = props.flatMap((p) => p.unit_list.filter((u) => u.vacant).map((u) => ({ ...u, prop: p.name })));
+    const m = modal("inviteTenantModal", "Invite a tenant", `<form id="inviteTenantForm"><div class="mb-3"><label class="form-label">Vacant unit</label><select class="form-select" name="unit" required><option value="">Choose a unit…</option>${vacant.map((u) => `<option value="${u.id}">${esc(u.prop)} · ${esc(u.name)} (${esc(u.type)}) · ${money(u.rent)}</option>`).join("")}</select></div>
+      <div class="mb-3"><label class="form-label">Full name</label><input class="form-control" name="name" required></div><div class="mb-3"><label class="form-label">Email</label><input class="form-control" type="email" name="email" required></div>
+      <div class="mb-3"><label class="form-label">Mobile</label><input class="form-control" name="phone"></div><button class="btn btn-sage w-100" type="submit">Send invitation</button></form>`);
+    $$('a[href^="mailto:invites"]').forEach((a) => { a.removeAttribute("href"); a.setAttribute("role", "button"); a.addEventListener("click", () => new bootstrap.Modal(m).show()); });
+    onSubmit($("#inviteTenantForm"), async (v, f) => {
+      const r = await api("/invites/", { method: "POST", body: { ...v, role: "tenant" } });
+      notice(f, "Invitation sent. Share this link if the email does not arrive: " + r.link, true);
+    });
+  };
+
+  // ================================================== managers (landlord)
+  H.propertymanagerlist = async () => {
+    const [data, invs, dir] = await Promise.all([api("/managers/"), api("/invites/"), api("/manager-directory/")]);
+    const tags = (a) => a.map((s) => `<span class="prop-tag">${esc(s)}</span>`).join("");
+    $("#managerDirectory").innerHTML = dir.map((m) => `<article class="card-manager"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar">${initials(m.name)}</span><div class="mgr-title"><b>${esc(m.name)}</b><span>${esc(m.headline)}</span></div></div><span class="status-badge badge-active">${m.experience} yrs</span></div>
+      <div class="mgr-grid"><div class="grid-cell"><small>Service areas</small><b>${esc(m.areas)}</b></div><div class="grid-cell"><small>Skills</small><div class="prop-tags">${tags(m.skills)}</div></div><div class="grid-cell"><small>Property types</small><div class="prop-tags">${tags(m.types)}</div></div></div>
+      <div class="mgr-activity">${esc(m.bio)}</div></article>`).join("") || '<p class="text-muted">No managers have listed themselves yet.</p>';
+    const strip = $$(".stats-strip .stat-item");
+    strip[0].querySelector("b").textContent = data.managers.length + " Active"; strip[0].querySelector("span:last-child").textContent = "Managers on your properties";
+    strip[1].querySelector("b").textContent = invs.length + " Invite" + (invs.length === 1 ? "" : "s") + " sent"; strip[1].querySelector("span:last-child").textContent = "Awaiting setup";
+    strip[2].querySelector("b").textContent = data.units + " Units"; strip[2].querySelector("span:last-child").textContent = (data.units ? Math.round((100 * data.covered) / data.units) : 0) + "% portfolio covered";
+    const tagsP = (ps) => ps.map((p) => `<span class="prop-tag"><i class="bi bi-building"></i>${esc(p.name)} (${p.units})</span>`).join("");
+    const draw = (d, iv) => {
+      $$("#managerRecords article.card-manager").forEach((e) => e.remove());
+      const html = d.managers.map((m) => `<article class="card-manager highlight"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar">${initials(m.name)}</span><div class="mgr-title"><b>${esc(m.name)}</b><span>Property manager · Joined ${fmt(m.since, true)}</span></div></div><span class="status-badge badge-active">Active</span></div>
+        <div class="mgr-grid"><div class="grid-cell"><small>Assigned properties</small><div class="prop-tags">${tagsP(m.properties)}</div></div><div class="grid-cell"><small>Contact details</small><b>${esc(m.phone || "—")}</b><span class="small text-muted">${esc(m.email)}</span></div></div>
+        <div class="mgr-actions"><span class="small text-muted">Last active: ${m.last_login ? fmt(m.last_login, true) : "never"}</span><a class="btn btn-sage btn-sm" href="mailto:${esc(m.email)}"><i class="bi bi-envelope"></i>Email ${esc(m.name.split(" ")[0])}</a></div></article>`).join("") +
+        iv.map((i) => `<article class="card-manager"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar pending">${initials(i.name)}</span><div class="mgr-title"><b>${esc(i.name)}</b><span>Invited ${fmt(i.created, true)}</span></div></div><span class="status-badge badge-pending">Invite Sent</span></div>
+        <div class="mgr-grid"><div class="grid-cell"><small>Assigned properties</small><div class="prop-tags">${tagsP(i.properties)}</div></div><div class="grid-cell"><small>Contact details</small><b>${esc(i.phone || "—")}</b><span class="small text-muted">${esc(i.email)}</span></div></div>
+        <div class="mgr-actions"><span class="small text-muted">Link expires ${fmt(i.expires, true)}</span><div class="d-flex gap-2"><button class="btn btn-outline-earth btn-sm" data-resend="${i.id}">Resend invite</button><button class="btn btn-outline-earth btn-sm text-danger border-danger" data-revoke="${i.id}">Revoke</button></div></div></article>`).join("");
+      $("#managerRecords").insertAdjacentHTML("afterbegin", html);
+    };
+    draw(data, invs);
+    $("#managerRecords").addEventListener("click", async (e) => {
+      const r = e.target.closest("[data-resend]"), v = e.target.closest("[data-revoke]");
+      if (r) { await api(`/invites/${r.dataset.resend}/`, { method: "POST" }); r.textContent = "Sent ✓"; }
+      if (v) { await api(`/invites/${v.dataset.revoke}/`, { method: "DELETE" }); draw(await api("/managers/"), await api("/invites/")); }
+    });
+    $(".prop-select-box").innerHTML = data.properties.map((p) => `<div class="form-check"><input class="form-check-input" type="checkbox" id="ap${p.id}" name="assigned_prop" value="${p.id}" checked /><label class="form-check-label" for="ap${p.id}"><strong>${esc(p.name)}</strong> (${p.units} units)</label></div>`).join("");
+    onSubmit($("#onboardModal form"), async (v, f) => {
+      await api("/invites/", { method: "POST", body: { role: "manager", name: v.manager_name, email: v.manager_email, phone: v.manager_phone, scope: v.permission_scope, welcome: v.welcome_message, properties: checked("assigned_prop") } });
+      f.reset(); closeModal($("#onboardModal")); draw(await api("/managers/"), await api("/invites/"));
+      show($("#manager-onboarded"));
+    });
+  };
+
+  H["manager-profile"] = async () => {
+    const p = await api("/manager/profile/"), f = $("#managerProfileForm");
+    $("#profileHeadline").value = p.headline; $("#profileBio").value = p.bio; $("#profileExperience").value = p.experienceYears; $("#profileAreas").value = p.serviceAreas; $("#profileListed").checked = p.listed;
+    $$('input[name="managerSkill"]').forEach((i) => (i.checked = p.skills.includes(i.value))); $$('input[name="managerPropertyType"]').forEach((i) => (i.checked = p.propertyTypes.includes(i.value)));
+    onSubmit(f, async (v) => { await api("/manager/profile/", { method: "PUT", body: { ...v, skills: checked("managerSkill"), propertyTypes: checked("managerPropertyType"), listed: $("#profileListed").checked } }); notice(f, "Listing saved.", true); });
+  };
+
+  // ================================================== requests: extensions, relocations, maintenance (staff)
+  H.extensionrequests = async () => {
+    const [list, tn] = await Promise.all([api("/extensions/"), api("/tenants/")]);
+    const pend = list.filter((x) => x.status === "pending");
+    const cells = $$(".stats-strip .stat-item");
+    cells[0].querySelector("b").textContent = pend.length + " Pending"; cells[1].querySelector("b").textContent = money(pend.reduce((a, x) => a + x.rent, 0));
+    cells[2].querySelector("b").textContent = (tn.tenants.length ? Math.round((100 * tn.tenants.filter((t) => t.status === "paid").length) / tn.tenants.length) : 100) + "% On-time";
+    $$(".action-banner, article.card-ext, .modal").forEach((e) => e.remove());
+    const counts = { fAll: list.length, fPending: pend.length, fApproved: list.filter((x) => x.status === "approved").length, fDenied: list.filter((x) => x.status === "denied").length };
+    Object.entries(counts).forEach(([id, n]) => { const l = $(`label[for=${id}] .n`); if (l) l.textContent = n; });
+    const badge = { pending: ["badge-pending", "Needs your decision"], approved: ["badge-approved", "Approved"], denied: ["badge-denied", "Denied"] };
+    const html = list.map((x) => `<article class="card-ext ${x.status === "pending" ? "pending-highlight" : ""}" data-status="${x.status}"><div class="ext-head"><div class="ext-who"><span class="unit-badge unit-pill">${esc(x.unit)}</span>
+      <div class="tenant-name"><b>${esc(x.tenant)}</b><span>${esc(x.property)} · ${x.months} month${x.months === 1 ? "" : "s"} as tenant</span></div></div><span class="status-badge ${badge[x.status][0]}">${badge[x.status][1]}</span></div>
+      <div class="ext-facts"><div class="fact-cell"><small>Monthly Rent</small><b>${money(x.rent)}</b></div><div class="fact-cell"><small>Standard Due Date</small><b>${fmt(x.due, true)}</b></div>
+      <div class="fact-cell"><small>Requested Date</small><b class="highlight-date">${fmt(x.new_due, true)} (+${x.extra_days} days)</b></div><div class="fact-cell"><small>Payment Plan</small><b>${x.plan === "split" ? "Split payment" : "Full on new date"}</b></div></div>
+      <div class="ext-note"><i class="bi bi-chat-left-quote"></i><b>Reason:</b> ${esc(x.reason || "—")}${x.notes ? `<div class="mt-1 ps-3 text-secondary">“${esc(x.notes)}”</div>` : ""}</div>
+      <div class="tenant-history"><i class="bi bi-shield-check"></i><span class="fw-semibold">Tenant history:</span><span class="tag-history">${x.overdue_count} overdue rent${x.overdue_count === 1 ? "" : "s"}</span><span class="tag-history">${x.prior} prior extension${x.prior === 1 ? "" : "s"}</span></div>
+      <div class="ext-actions"><span class="small text-muted">Submitted ${fmt(x.created, true)} · Ref: ${esc(x.ref)}</span>${x.status === "pending" ? `<div class="d-flex gap-2"><button class="btn btn-outline-clay btn-sm" data-decide="denied" data-id="${x.id}"><i class="bi bi-x-circle"></i>Deny</button><button class="btn btn-sage btn-sm" data-decide="approved" data-id="${x.id}"><i class="bi bi-check-circle"></i>Approve</button></div>` : ""}</div></article>`).join("");
+    $(".toolbar").insertAdjacentHTML("afterend", html || '<p class="text-muted mt-3">No extension requests yet.</p>');
+    document.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-decide]"); if (!b) return;
+      b.disabled = true; await api(`/extensions/${b.dataset.id}/`, { method: "PATCH", body: { status: b.dataset.decide } }); location.reload();
+    });
+  };
+
+  H.pmrequests = async () => {
+    const [list, props] = await Promise.all([api("/maintenance/"), api("/properties/")]);
+    const state = (m) => (m.status === "in_progress" ? "scheduled" : m.status);
+    const lab = { new: ["status-new", "Needs review"], scheduled: ["status-scheduled", "Scheduled"], resolved: ["status-resolved", "Resolved"] };
+    const box = $(".ticket-list");
+    box.innerHTML = list.map((m) => { const s = state(m); return `<details class="ticket" data-property="${m.property_id}" data-state="${s}"><summary><span class="ticket-icon"><i class="bi bi-${iconFor(m.category)}"></i></span>
+      <span><span class="ticket-id">${m.code}${m.category ? " · " + esc(m.category) : ""}</span><span class="ticket-title">${esc(m.title)}</span><span class="ticket-meta">${esc(m.tenant)} · ${esc(m.unit)} · ${esc(m.property)}</span></span>
+      <span class="ticket-status ${lab[s][0]}">${m.status === "in_progress" ? "In progress" : lab[s][1]}</span><span class="chevron"><i class="bi bi-chevron-down"></i></span></summary>
+      <div class="ticket-body"><div class="ticket-details"><div><span class="detail-label">Reported</span><span class="detail-value">${fmt(m.created, true)}</span></div><div><span class="detail-label">Priority</span><span class="detail-value">${esc(m.urgency || "Normal")}</span></div>
+      <div><span class="detail-label">Visit</span><span class="detail-value">${m.visit_date ? fmt(m.visit_date) + " · " + esc(m.visit_slot) : "Not scheduled"}</span></div></div>
+      <p class="request-note"><i class="bi bi-chat-quote"></i>${esc(m.description || "No details given.")}</p>
+      <div class="ticket-actions">${m.status === "new" ? `<button class="btn btn-olive btn-sm" data-schedule="${m.id}" data-bs-toggle="modal" data-bs-target="#scheduleModal"><i class="bi bi-calendar-plus"></i>Schedule a visit</button>` : ""}
+      ${m.status === "scheduled" ? `<button class="btn btn-olive btn-sm" data-status="in_progress" data-id="${m.id}">Start work</button>` : ""}${m.status !== "resolved" && m.status !== "new" ? `<button class="btn btn-sage btn-sm" data-status="resolved" data-id="${m.id}">Mark resolved</button>` : ""}
+      <a class="btn btn-outline-earth btn-sm" href="mailto:${esc(m.email)}?subject=Update%20on%20${m.code}"><i class="bi bi-envelope"></i>Email ${esc(m.tenant.split(" ")[0])}</a></div></div></details>`; }).join("") || '<p class="text-muted p-3">No maintenance requests.</p>';
+    const apply = () => { const p = readState("property"); $$(".ticket").forEach((t) => (t.hidden = !!p && t.dataset.property !== p)); };
+    propertyPills($$(".filter-group")[0], props, apply);
+    box.addEventListener("click", async (e) => {
+      const s = e.target.closest("[data-status]"), sc = e.target.closest("[data-schedule]");
+      if (sc) $("#scheduleTicket").innerHTML = `<option value="${sc.dataset.schedule}">${esc(list.find((m) => m.id == sc.dataset.schedule).title)}</option>`;
+      if (s) { await api(`/maintenance/${s.dataset.id}/`, { method: "PATCH", body: { status: s.dataset.status } }); location.reload(); }
+    });
+    $("#scheduleTicket").innerHTML = list.filter((m) => m.status === "new").map((m) => `<option value="${m.id}">${esc(m.code + " · " + m.title)}</option>`).join("");
+    onSubmit($("#scheduleModal form"), async () => {
+      await api(`/maintenance/${$("#scheduleTicket").value}/`, { method: "PATCH", body: { status: "scheduled", visit_date: $("#scheduleDate").value, visit_slot: $("#scheduleTime").selectedOptions[0].textContent, note: "Technician: " + $("#technician").selectedOptions[0].textContent } });
+      closeModal($("#scheduleModal")); location.reload();
+    });
+  };
+
+  // ================================================== payments: setup + reports
+  H.collections = async () => {
+    const form = $("#collectionSettingsForm"), showUrls = (r) => {
+      if (!r.confirmationUrl) return;
+      $("#callbackUrls").hidden = false; $("#confirmationUrl").textContent = r.confirmationUrl; $("#validationUrl").textContent = r.validationUrl;
+      $("#callbackWarning").hidden = r.confirmationUrl.startsWith("https://");
+    };
+    const s = await api("/payment-settings/");
+    form.shortCode.value = s.shortCode; form.bankName.value = s.bankName; form.bankAccountName.value = s.bankAccountName; form.bankAccountNumber.value = s.bankAccountNumber; showUrls(s);
+    onSubmit(form, async (v, f) => { const r = await api("/payment-settings/", { method: "PUT", body: v }); showUrls(r); notice(f, "Payment details saved.", true); });
+    const cf = $("#chargeGenerationForm"), now = new Date();
+    cf.month.value = now.getMonth() + 1; cf.year.value = now.getFullYear();
+    onSubmit(cf, async (v, f) => { const r = await api("/charges/generate/", { method: "POST", body: v }); notice(f, `${r.created} rent charge(s) created.`, true); });
+  };
+
+  function reportPage(cfg) {
+    return async () => {
+      const mSel = $("#reportMonth"), ySel = $("#reportYear"), now = new Date();
+      if (mSel) { const keys = $$("option", mSel); mSel.value = keys[now.getMonth()].value; }
+      if (ySel && ![...ySel.options].some((o) => o.value == now.getFullYear())) ySel.add(new Option(now.getFullYear(), now.getFullYear()));
+      if (ySel) ySel.value = now.getFullYear();
+      let data;
+      const render = () => {
+        const p = readState("property"), rows = data.rows.filter((r) => !p || String(r.property_id) === p);
+        const exp = rows.reduce((a, r) => a + r.amount, 0), col = rows.reduce((a, r) => a + r.paid, 0), over = rows.filter((r) => r.status === "overdue").length;
+        cfg.draw(rows, { exp, col, over, rate: exp ? Math.round((100 * col) / exp) : 0, data });
+      };
+      const load = async () => {
+        const mi = mSel ? $$("option", mSel).findIndex((o) => o.value === mSel.value) + 1 : now.getMonth() + 1;
+        data = await api(`/reports/payments/?month=${mi}&year=${ySel ? ySel.value : now.getFullYear()}`);
+        propertyPills($$(".filter-group")[0], data.properties, render); render();
+      };
+      [mSel, ySel].forEach((e) => e && e.addEventListener("change", load));
+      await load();
+    };
+  }
+  const ST = { paid: "Paid", overdue: "Overdue", pending: "Pending" };
+  H.paymentreport = reportPage({
+    draw(rows, t) {
+      const v = $$(".summary-item .value-all"); v[0].textContent = money(t.exp); v[1].textContent = money(t.col); v[2].textContent = money(t.exp - t.col);
+      $(".note-all").textContent = t.over ? `${t.over} overdue tenant${t.over === 1 ? "" : "s"}` : "No overdue tenants";
+      $$(".value-jc, .value-cv, .note-jc, .note-cv, .rate-jc, .rate-cv").forEach((e) => e.remove());
+      $$(".rate-all").forEach((e) => (e.textContent = t.rate + "%"));
+      const upto = t.data.trend.slice(0, new Date().getFullYear() === +($("#reportYear").value) ? new Date().getMonth() + 1 : 12);
+      $(".chart-plot").innerHTML = upto.slice(-7).map((m) => `<div class="bar-column"><div class="bar-track"><div class="bar-fill" style="height:${m.rate}%"></div></div><span>${MONTHS[m.month - 1].slice(0, 3)}</span></div>`).join("");
+      $$(".transaction").forEach((e) => e.remove());
+      const host = $(".ledger-list") || $("#transactions");
+      host.insertAdjacentHTML("beforeend", rows.map((r) => `<article class="transaction" data-property="${r.property_id}" data-status="${r.status}"><div class="person"><span class="person-avatar">${initials(r.tenant)}</span><span><span class="person-name">${esc(r.tenant)}</span><span class="person-unit">Unit ${esc(r.unit)}</span></span></div>
+        <span class="prop-name">${esc(r.property)}</span><span class="transaction-amount">${money(r.amount)}</span><span><span class="payment-status is-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span><span class="payment-date"><small>${r.status === "paid" ? fmt(r.paid_at) : "Due " + fmt(r.due)}</small></span></span></article>`).join("") || '<p class="p-3 text-muted">No rent charges for this period.</p>');
+    },
+  });
+  H.pmpaymentreport = reportPage({
+    draw(rows) {
+      $$(".payment-row").forEach((e) => e.remove());
+      $(".ledger").insertAdjacentHTML("beforeend", rows.map((r) => `<article class="payment-row" data-property="${r.property_id}" data-status="${r.status}"><div class="resident"><span class="resident-avatar">${initials(r.tenant)}</span><span><span class="resident-name">${esc(r.tenant)}</span><span class="resident-unit">Unit ${esc(r.unit)}</span></span></div>
+        <span class="property-name">${esc(r.property)}</span><span class="payment-amount">${money(r.amount)}</span><span class="payment-date">${r.status === "paid" ? fmt(r.paid_at) : "Not received"}<small>${r.status === "paid" ? "M-Pesa PayBill" : "Due " + fmt(r.due)}</small></span>
+        <span><span class="status-chip status-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span>${r.status !== "paid" ? `<a class="action-link d-block mt-1" href="mailto:${esc(r.email)}?subject=Friendly%20rent%20reminder">Send reminder</a>` : ""}</span></article>`).join("") || '<p class="p-3 text-muted">No rent charges this month.</p>');
+    },
+  });
+
+  // ================================================== system admin
+  H.adminhomepage = async () => {
+    const d = await api("/admin/overview/"), s = d.stats;
+    const cells = [["people", "Landlords", s.landlords], ["buildings", "Properties", s.properties], ["door-closed", "Units", s.units], ["person-badge", "Tenants", s.tenants], ["clipboard-check", "Managers", s.managers], ["shield-lock", "Admins", s.admins]];
+    const stats = $("#adminStats"); stats.setAttribute("aria-busy", "false");
+    stats.innerHTML = cells.map(([i, l, n]) => `<div class="admin-stat-cell"><span class="admin-stat-icon"><i class="bi bi-${i}"></i></span><div><b>${n}</b><span>${l}</span></div></div>`).join("");
+    const box = $("#adminLandlordRecords"), draw = (q = "") => {
+      box.setAttribute("aria-busy", "false");
+      box.innerHTML = d.landlords.filter((l) => (l.name + l.email + l.properties.map((p) => p.name).join(" ")).toLowerCase().includes(q)).map((l) => `<article class="admin-landlord-card"><h3>${esc(l.name)}</h3><p class="text-muted small">${esc(l.email)}${l.phone ? " · " + esc(l.phone) : ""}</p>
+        <ul class="admin-property-list">${l.properties.map((p) => `<li><b>${esc(p.name)}</b><br><span class="small text-muted">${esc(p.location)} · ${p.occupied}/${p.units} occupied</span></li>`).join("") || '<li class="text-muted">No properties yet</li>'}</ul></article>`).join("") || '<p class="text-muted">No landlords found.</p>';
+    };
+    draw(); $("#landlordSearchInput").addEventListener("input", (e) => draw(e.target.value.toLowerCase()));
+    onSubmit($("#adminRegisterForm"), async (v, f) => { await api("/admin/admins/", { method: "POST", body: { ...v, passwordConfirm: v.password } }); f.reset(); notice(f, "Administrator created.", true); });
+  };
+
+  // ================================================== boot
+  document.addEventListener("DOMContentLoaded", async () => {
+    const roles = ACCESS[page], u = user();
+    if (roles) {
+      if (!localStorage.getItem("token") || !u) { location.href = "authpage.html"; return; }
+      if (!roles.includes(u.role)) { location.href = HOME[u.role]; return; }
+    }
+    chrome();
+    try { if (H[page]) await H[page](); }
+    catch (e) { console.error(e); const m = $("main") || document.body; const n = document.createElement("div"); n.className = "alert alert-danger container mt-3"; n.textContent = e.message; m.prepend(n); }
+  });
+})();

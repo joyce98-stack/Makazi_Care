@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TenaPay — Receipts</title>
+  <meta name="theme-color" content="#FAF7F1" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..650;1,9..144,400..650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Bootstrap 5 + Bootstrap Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css ">
+  <style>
+    
+  </style>
+</head>
+
+<body>
+  <!-- ============ NAVBAR ============ -->
+  <nav class="navbar navbar-expand-lg sticky-top" aria-label="Tenant navigation">
+    <div class="container">
+      <a class="navbar-brand d-flex align-items-center gap-2 me-4" href="tenanthomepage.html">
+        <span class="brand-mark"><i class="bi bi-house-door" aria-hidden="true"></i></span>
+        <span>
+          <span class="brand-name d-block">MAKAZI CARE</span>
+          <span class="brand-sub d-block">Tenant</span>
+        </span>
+      </a>
+
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#tenantNav"
+              aria-controls="tenantNav" aria-expanded="false" aria-label="Toggle navigation">
+        <i class="bi bi-list" aria-hidden="true"></i>
+      </button>
+
+      <div class="collapse navbar-collapse" id="tenantNav">
+        <ul class="navbar-nav me-auto gap-lg-1">
+          <li class="nav-item"><a class="nav-link" href="tenanthomepage.html">Home</a></li>
+          <li class="nav-item"><a class="nav-link active" aria-current="page" href="#top">Receipts</a></li>
+          <li class="nav-item"><a class="nav-link" href="maintenance.html">Maintenance</a></li>
+          <li class="nav-item"><a class="nav-link" href="relocation.html">Relocation</a></li>
+        </ul>
+        <div class="d-flex align-items-center gap-2 mt-3 mt-lg-0">
+          <span class="avatar" aria-hidden="true">JD</span>
+          <span class="small fw-semibold">John Doe</span>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ============ CONTENT ============ -->
+  <main class="page" id="top">
+    <div class="container">
+      <div class="narrow">
+
+        <!-- <h1 class="page-title">Your <em>receipts.</em></h1> -->
+         <!-- <h1>------------------</h1> -->
+        <p class="page-sub">Every rent payment for <br> :Unit 101, kept in one place.</p>
+
+        <!-- Latest payment -->
+        <section class="latest" aria-labelledby="latestTitle">
+          <p class="latest-label" id="latestTitle"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>Latest payment</p>
+          <p class="latest-amount">12,000 KES</p>
+          <p class="latest-desc">November 2026 rent, paid on Nov 12</p>
+
+          <div class="latest-foot">
+            <div>
+              <small>Next payment due</small>
+              <b>Dec 15, 2026</b>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <span class="paid-chip"><i class="bi bi-shield-check" aria-hidden="true"></i>Paid in full</span>
+              <a class="btn btn-cream btn-sm" href="mailto:receipts@makazicare.com?subject=Receipt%20RCP-2611-101">
+                <i class="bi bi-envelope" aria-hidden="true"></i>Email it
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <!-- Recent payments -->
+        <div class="section-head">
+          <h2>Recent payments</h2>
+          <span>Last 6 months</span>
+        </div>
+
+        <div class="receipts">
+
+          <details class="receipt" open>
+            <summary>
+              <span class="r-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+              <span>
+                <span class="r-month">November 2026</span>
+                <span class="r-date">Paid Nov 12 · Bank transfer</span>
+              </span>
+              <span class="r-amount">12,000 KES</span>
+              <span class="chev"><i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+            </summary>
+            <div class="r-body">
+              <dl class="r-grid">
+                <div><dt>Receipt no.</dt><dd>RCP-2611-101</dd></div>
+                <div><dt>Covers</dt><dd>Nov 1 – 30, 2026</dd></div>
+                <div><dt>Paid via</dt><dd>Bank transfer</dd></div>
+                <div><dt>Unit</dt><dd>101 · J.Crown Apartments</dd></div>
+              </dl>
+              <div class="r-actions">
+                <a class="btn btn-sage btn-sm" href="mailto:receipts@makazicare.com?subject=Receipt%20RCP-2611-101"><i class="bi bi-envelope" aria-hidden="true"></i>Email copy</a>
+              </div>
+            </div>
+          </details>
+
+          <details class="receipt">
+            <summary>
+              <span class="r-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+              <span>
+                <span class="r-month">October 2026</span>
+                <span class="r-date">Paid Oct 12 · E-wallet</span>
+              </span>
+              <span class="r-amount">12,000 KES</span>
+              <span class="chev"><i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+            </summary>
+            <div class="r-body">
+              <dl class="r-grid">
+                <div><dt>Receipt no.</dt><dd>RCP-2610-101</dd></div>
+                <div><dt>Covers</dt><dd>Oct 1 – 31, 2026</dd></div>
+                <div><dt>Paid via</dt><dd>E-wallet</dd></div>
+                <div><dt>Unit</dt><dd>101 · J.Crown Apartments</dd></div>
+              </dl>
+              <div class="r-actions">
+                <a class="btn btn-sage btn-sm" href="mailto:receipts@makazicare.com?subject=Receipt%20RCP-2610-101"><i class="bi bi-envelope" aria-hidden="true"></i>Email copy</a>
+              </div>
+            </div>
+          </details>
+
+          <details class="receipt">
+            <summary>
+              <span class="r-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+              <span>
+                <span class="r-month">September 2026</span>
+                <span class="r-date">Paid Sep 12 · Bank transfer</span>
+              </span>
+              <span class="r-amount">12,000 KES</span>
+              <span class="chev"><i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+            </summary>
+            <div class="r-body">
+              <dl class="r-grid">
+                <div><dt>Receipt no.</dt><dd>RCP-2609-101</dd></div>
+                <div><dt>Covers</dt><dd>Sep 1 – 30, 2026</dd></div>
+                <div><dt>Paid via</dt><dd>Bank transfer</dd></div>
+                <div><dt>Unit</dt><dd>101 · J.Crown Apartments</dd></div>
+              </dl>
+              <div class="r-actions">
+                <a class="btn btn-sage btn-sm" href="mailto:receipts@makazicare.com?subject=Receipt%20RCP-2609-101"><i class="bi bi-envelope" aria-hidden="true"></i>Email copy</a>
+              </div>
+            </div>
+          </details>
+
+          <details class="receipt">
+            <summary>
+              <span class="r-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+              <span>
+                <span class="r-month">August 2026</span>
+                <span class="r-date">Paid Aug 12 · Bank transfer</span>
+              </span>
+              <span class="r-amount">12,000 KES</span>
+              <span class="chev"><i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+            </summary>
+            <div class="r-body">
+              <dl class="r-grid">
+                <div><dt>Receipt no.</dt><dd>RCP-2608-101</dd></div>
+                <div><dt>Covers</dt><dd>Aug 1 – 31, 2026</dd></div>
+                <div><dt>Paid via</dt><dd>Bank transfer</dd></div>
+                <div><dt>Unit</dt><dd>101 · J.Crown Apartments</dd></div>
+              </dl>
+              <div class="r-actions">
+                <a class="btn btn-sage btn-sm" href="mailto:receipts@tenapay.ph?subject=Receipt%20RCP-2608-101"><i class="bi bi-envelope" aria-hidden="true"></i>Email copy</a>
+              </div>
+            </div>
+          </details>
+
+          <details class="receipt">
+            <summary>
+              <span class="r-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+              <span>
+                <span class="r-month">July 2026</span>
+                <span class="r-date">Paid Jul 13 · Bank transfer</span>
+              </span>
+              <span class="r-amount">12,000 KES</span>
+              <span class="chev"><i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+            </summary>
+            <div class="r-body">
+              <dl class="r-grid">
+                <div><dt>Receipt no.</dt><dd>RCP-2607-101</dd></div>
+                <div><dt>Covers</dt><dd>Jul 1 – 31, 2026</dd></div>
+                <div><dt>Paid via</dt><dd>Bank transfer</dd></div>
+                <div><dt>Unit</dt><dd>101 · J.Crown Apartments</dd></div>
+              </dl>
+              <div class="r-actions">
+                <a class="btn btn-sage btn-sm" href="mailto:receipts@tenapay.ph?subject=Receipt%20RCP-2607-101"><i class="bi bi-envelope" aria-hidden="true"></i>Email copy</a>
+              </div>
+            </div>
+          </details>
+
+          <details class="receipt">
+            <summary>
+              <span class="r-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span>
+              <span>
+                <span class="r-month">June 2026</span>
+                <span class="r-date">Paid Jun 12 · E-wallet</span>
+              </span>
+              <span class="r-amount">12,000 KES</span>
+              <span class="chev"><i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+            </summary>
+            <div class="r-body">
+              <dl class="r-grid">
+                <div><dt>Receipt no.</dt><dd>RCP-2606-101</dd></div>
+                <div><dt>Covers</dt><dd>Jun 1 – 30, 2026</dd></div>
+                <div><dt>Paid via</dt><dd>E-wallet</dd></div>
+                <div><dt>Unit</dt><dd>101 · J.Crown Apartments</dd></div>
+              </dl>
+              <div class="r-actions">
+                <a class="btn btn-sage btn-sm" href="mailto:receipts@tenapay.ph?subject=Receipt%20RCP-2606-101"><i class="bi bi-envelope" aria-hidden="true"></i>Email copy</a>
+              </div>
+            </div>
+          </details>
+
+          <div class="list-foot">
+            <span>Total paid in these 6 months</span>
+            <b>72,000 KES</b>
+          </div>
+        </div>
+
+        <!-- Help -->
+        <div class="help">
+          <i class="bi bi-question-circle" aria-hidden="true"></i>
+          <span>Need an older receipt or see something wrong?</span>
+          <a href="mailto:mira.cruz@tenapay.ph?subject=Receipt%20question%20%E2%80%94%20Unit%20101">Message Mira</a>
+        </div>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="site-footer">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>© 2026 Makazi Care · Tenant Receipts  portal</span>
+      <span><i class="bi bi-envelope me-1" aria-hidden="true"></i><a href="mailto:makazicare@gmail.com">makazicare@gmail.com</a></span>
+    </div>
+  </footer>
+
+  <!-- Bootstrap bundle (mobile navbar toggle only) -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

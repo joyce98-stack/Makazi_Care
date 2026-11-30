@@ -1,0 +1,17 @@
+from django.urls import path
+from . import views as v
+
+urlpatterns = [
+    path("auth/login/", v.login), path("auth/me/", v.me), path("auth/forgot/", v.forgot), path("auth/reset/", v.reset),
+    path("auth/register/landlord/", v.register_landlord), path("auth/register/manager/", v.register_manager),
+    path("auth/register/admin/", v.register_admin), path("admin/admins/", v.create_admin), path("admin/overview/", v.admin_overview),
+    path("properties/", v.properties), path("tenants/", v.tenants), path("tenant/home/", v.tenant_home), path("tenant/receipts/", v.tenant_receipts),
+    path("invites/", v.invites), path("invites/<int:pk>/", v.invite_action), path("invites/<str:token>/", v.invite_detail),
+    path("managers/", v.managers), path("manager-directory/", v.manager_directory), path("manager/profile/", v.manager_profile),
+    path("payment-settings/", v.payment_settings), path("charges/generate/", v.generate_charges),
+    path("mpesa/c2b/<str:token>/validation/", v.c2b_validation), path("mpesa/c2b/<str:token>/confirmation/", v.c2b_confirmation),
+    path("reports/payments/", v.payment_report), path("dashboard/", v.dashboard),
+    path("extensions/", v.extensions), path("extensions/<int:pk>/", v.extension_decide),
+    path("relocations/", v.relocations), path("relocations/<int:pk>/", v.relocation_decide),
+    path("maintenance/", v.maintenance), path("maintenance/<int:pk>/", v.maintenance_update),
+]

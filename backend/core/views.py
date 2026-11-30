@@ -1,0 +1,593 @@
+import calendar
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.conf import settings
+from django.contrib.auth import authenticate
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.db import transaction
+from django.db.models import F, Q
+from django.utils import timezone
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from .models import *
+
+STAFF = ("landlord", "manager", "admin")
+
+
+class Bad(APIException):
+    status_code = 400
+
+
+def need(u, *roles):
+    if u.role not in roles:
+        raise PermissionDenied("You do not have access to this.")
+
+
+def num(v, label="amount"):
+    try:
+        n = Decimal(str(v))
+    except (InvalidOperation, TypeError):
+        raise Bad(f"Invalid {label}.")
+    if n < 0:
+        raise Bad(f"Invalid {label}.")
+    return n
+
+
+def day(s, label="date"):
+    try:
+        return date.fromisoformat(str(s)[:10])
+    except ValueError:
+        raise Bad(f"Invalid {label}.")
+
+
+def props_for(u):
+    if u.role == "admin": return Property.objects.all()
+    if u.role == "landlord": return Property.objects.filter(owner=u)
+    if u.role == "manager": return Property.objects.filter(managers=u)
+    return Property.objects.filter(units__tenants__user=u).distinct()
+
+
+def tenants_for(u):
+    if u.role == "tenant": return Tenant.objects.filter(user=u)
+    return Tenant.objects.filter(unit__property__in=props_for(u)).select_related("user", "unit__property")
+
+
+def udict(u):
+    return {"id": u.id, "name": u.name, "email": u.email, "phone": u.phone, "role": u.role}
+
+
+def tok(u):
+    return Token.objects.get_or_create(user=u)[0].key
+
+
+def session(u):
+    return {"token": tok(u), "user": udict(u)}
+
+
+# ------------------------------------------------------------------ auth
+def make_user(d, role, minlen=12, **extra):
+    email, pw = (d.get("email") or "").strip().lower(), d.get("password") or ""
+    if not (d.get("name") or "").strip() or not email: raise Bad("Name and email are required.")
+    if len(pw) < minlen: raise Bad(f"Password must be at least {minlen} characters.")
+    if d.get("passwordConfirm") is not None and pw != d["passwordConfirm"]: raise Bad("Passwords do not match.")
+    if User.objects.filter(email=email).exists(): raise Bad("An account with this email already exists.")
+    return User.objects.create_user(email, pw, name=d["name"].strip(), role=role, phone=d.get("phone", ""), **extra)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def login(request):
+    d = request.data
+    u = authenticate(request, username=(d.get("email") or "").strip().lower(), password=d.get("password") or "")
+    if not u or (d.get("role") and u.role != d["role"]):
+        raise Bad("Invalid email, password or portal.")
+    return Response(session(u))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def register_landlord(request):
+    return Response(session(make_user(request.data, "landlord")), status=201)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def register_manager(request):
+    d = request.data
+    if len(d.get("bio", "")) < 30: raise Bad("Please write at least 30 characters about your experience.")
+    u = make_user(d, "manager", headline=d.get("headline", "")[:100], bio=d.get("bio", "")[:1000],
+                  experience_years=int(d.get("experienceYears") or 0), service_areas=d.get("serviceAreas", "")[:200],
+                  skills=d.get("skills", []), property_types=d.get("propertyTypes", []), listed=bool(d.get("listed")))
+    return Response(session(u), status=201)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def register_admin(request):
+    """Public page: an existing admin's credentials authorise creating another admin."""
+    d = request.data
+    a = authenticate(request, username=(d.get("currentAdminEmail") or "").strip().lower(), password=d.get("currentAdminPassword") or "")
+    if not a or a.role != "admin": raise Bad("Admin verification failed.")
+    make_user(d, "admin", is_staff=True)
+    return Response({"detail": "Administrator created."}, status=201)
+
+
+@api_view(["POST"])
+def create_admin(request):
+    need(request.user, "admin")
+    make_user(request.data, "admin", is_staff=True)
+    return Response({"detail": "Administrator created."}, status=201)
+
+
+@api_view(["GET"])
+def me(request):
+    return Response(udict(request.user))
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def forgot(request):
+    u = User.objects.filter(email__iexact=(request.data.get("email") or "").strip()).first()
+    if u:
+        link = f"{settings.FRONTEND_URL}/password-reset.html?uid={urlsafe_base64_encode(force_bytes(u.pk))}&token={default_token_generator.make_token(u)}"
+        send_mail("Reset your Makazi Care password", f"Hello {u.name},\n\nReset your password (link valid for one hour, single use):\n{link}", None, [u.email])
+    return Response({"detail": "If the account exists, a reset link has been sent."})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def reset(request):
+    d = request.data
+    try:
+        u = User.objects.get(pk=urlsafe_base64_decode(d.get("uid", "")).decode())
+    except Exception:
+        raise Bad("This reset link is invalid.")
+    if not default_token_generator.check_token(u, d.get("token", "")): raise Bad("This reset link is invalid or has expired.")
+    if len(d.get("password", "")) < 12 or d.get("password") != d.get("confirmPassword"): raise Bad("Passwords must match and be at least 12 characters.")
+    u.set_password(d["password"]); u.save()
+    Token.objects.filter(user=u).delete()
+    return Response({"detail": "Password updated."})
+
+
+# ------------------------------------------------------------------ properties / tenants
+def prop_dict(p):
+    units = list(p.units.all())
+    occ = sum(1 for x in units if x.tenants.all())
+    types = {}
+    for x in units:
+        t = types.setdefault((x.house_type, float(x.rent)), {"type": x.house_type, "price": float(x.rent), "count": 0})
+        t["count"] += 1
+    return {"id": p.id, "name": p.name, "location": p.location, "category": p.category, "photo": p.photo,
+            "units": len(units), "occupied": occ, "vacant": len(units) - occ, "types": list(types.values()),
+            "managers": [m.name for m in p.managers.all()],
+            "unit_list": [{"id": x.id, "name": x.name, "type": x.house_type, "rent": float(x.rent), "vacant": not x.tenants.all()} for x in units]}
+
+
+def property_qs(u):
+    return props_for(u).prefetch_related("units__tenants", "managers")
+
+
+@api_view(["GET", "POST"])
+def properties(request):
+    u = request.user
+    if request.method == "POST":
+        need(u, "landlord")
+        d = request.data
+        if not (d.get("name") or "").strip() or not (d.get("location") or "").strip(): raise Bad("Name and location are required.")
+        types = [t for t in d.get("types", []) if t.get("type")]
+        if not types: raise Bad("Add at least one house type.")
+        with transaction.atomic():
+            p = Property.objects.create(owner=u, name=d["name"].strip(), location=d["location"].strip(),
+                                        category=d.get("category", "apartment"), photo=(d.get("photo") or "")[:2_000_000])
+            n = 0
+            for t in types:
+                count, price = int(t.get("count") or 0), num(t.get("price"), "price")
+                if not 1 <= count <= 500: raise Bad("Counts must be between 1 and 500.")
+                for _ in range(count):
+                    n += 1
+                    Unit.objects.create(property=p, house_type=t["type"], rent=price, name=("H" if p.category == "house" else "U") + str(n))
+        return Response(prop_dict(property_qs(u).get(pk=p.pk)), status=201)
+    return Response([prop_dict(p) for p in property_qs(u)])
+
+
+def tenant_dict(t):
+    unit = t.unit
+    return {"id": t.id, "name": t.user.name, "email": t.user.email, "phone": t.user.phone,
+            "unit": unit.name if unit else "", "property": unit.property.name if unit else "", "property_id": unit.property_id if unit else None,
+            "rent": float(unit.rent) if unit else 0, "since": t.move_in.isoformat(), "ref": t.payment_ref,
+            "status": "overdue" if any(c.overdue for c in t.charges.all()) else "paid"}
+
+
+@api_view(["GET"])
+def tenants(request):
+    need(request.user, *STAFF)
+    rows = [tenant_dict(t) for t in tenants_for(request.user).prefetch_related("charges")]
+    owed = sum(c.outstanding for t in tenants_for(request.user) for c in t.charges.all() if c.overdue)
+    return Response({"tenants": rows, "rent_roll": sum(r["rent"] for r in rows), "outstanding": float(owed),
+                     "overdue_units": sum(1 for r in rows if r["status"] == "overdue"),
+                     "properties": [{"id": p.id, "name": p.name} for p in props_for(request.user)]})
+
+
+def settings_for(landlord):
+    return PaymentSettings.objects.filter(landlord=landlord).first()
+
+
+@api_view(["GET"])
+def tenant_home(request):
+    need(request.user, "tenant")
+    t = Tenant.objects.filter(user=request.user).select_related("unit__property__owner").first()
+    unit = t.unit if t else None
+    charge = t.charges.filter(paid__lt=F("amount")).order_by("year", "month").first() if t else None
+    ps = settings_for(unit.property.owner) if unit else None
+    mgr = unit.property.managers.first() if unit else None
+    return Response({
+        "name": request.user.name, "ref": t.payment_ref if t else "",
+        "property": unit.property.name if unit else "", "location": unit.property.location if unit else "",
+        "photo": unit.property.photo if unit else "", "unit": unit.name if unit else "", "house_type": unit.house_type if unit else "",
+        "move_in": t.move_in.isoformat() if t else "", "rent": float(unit.rent) if unit else 0,
+        "due_date": charge.due_date.isoformat() if charge else "", "balance": float(charge.outstanding) if charge else 0,
+        "manager": mgr.name if mgr else "", "manager_email": mgr.email if mgr else "",
+        "shortcode": ps.shortcode if ps else "", "bank_name": ps.bank_name if ps else "",
+        "bank_account_name": ps.bank_account_name if ps else "", "bank_account_number": ps.bank_account_number if ps else ""})
+
+
+
+@api_view(["GET"])
+def tenant_receipts(request):
+    need(request.user, "tenant")
+    t = Tenant.objects.filter(user=request.user).select_related("unit__property").first()
+    rows = [{"id": p.id, "receipt": p.receipt, "amount": float(p.amount), "method": p.method, "paid_at": p.paid_at.isoformat(),
+             "covers": f"{calendar.month_name[p.charge.month]} {p.charge.year}" if p.charge else "Rent"} for p in (t.payments.select_related("charge")[:12] if t else [])]
+    nxt = t.charges.filter(paid__lt=F("amount")).order_by("year", "month").first() if t else None
+    return Response({"unit": t.unit.name if t and t.unit else "", "property": t.unit.property.name if t and t.unit else "",
+                     "payments": rows, "next_due": nxt.due_date.isoformat() if nxt else "", "balance": float(nxt.outstanding) if nxt else 0})
+
+
+# ------------------------------------------------------------------ invites & managers
+def invite_link(inv):
+    page = "tenant-accept" if inv.role == "tenant" else "manager-accept"
+    return f"{settings.FRONTEND_URL}/{page}.html?token={inv.token}"
+
+
+def mail_invite(inv, welcome=""):
+    send_mail("You're invited to Makazi Care", f"Hello {inv.name},\n\n{inv.invited_by.name} invited you to Makazi Care.\n{welcome}\nSet up your account (valid 7 days):\n{invite_link(inv)}", None, [inv.email])
+
+
+@api_view(["GET", "POST"])
+def invites(request):
+    u, d = request.user, request.data
+    if request.method == "GET":
+        need(u, "landlord", "admin")
+        qs = Invite.objects.filter(role="manager", accepted=False, expires__gt=timezone.now())
+        if u.role != "admin": qs = qs.filter(invited_by=u)
+        return Response([{"id": i.id, "name": i.name, "email": i.email, "phone": i.phone, "scope": i.scope, "expires": i.expires.isoformat(),
+                          "created": i.created.isoformat(), "properties": [{"name": p.name, "units": p.units.count()} for p in i.properties.all()]} for i in qs])
+    need(u, *STAFF)
+    if not (d.get("name") or "").strip() or not (d.get("email") or "").strip(): raise Bad("Name and email are required.")
+    if User.objects.filter(email__iexact=d["email"].strip()).exists(): raise Bad("An account with this email already exists.")
+    base = dict(invited_by=u, name=d["name"].strip(), email=d["email"].strip().lower(), phone=d.get("phone", ""))
+    if d.get("role") == "tenant":
+        unit = Unit.objects.filter(pk=d.get("unit"), property__in=props_for(u)).first()
+        if not unit: raise Bad("Choose a unit.")
+        if unit.tenants.exists(): raise Bad("That unit is already occupied.")
+        inv = Invite.objects.create(role="tenant", unit=unit, **base)
+    elif d.get("role") == "manager":
+        need(u, "landlord")
+        ps = list(Property.objects.filter(owner=u, pk__in=d.get("properties", [])))
+        if not ps: raise Bad("Assign at least one property.")
+        inv = Invite.objects.create(role="manager", scope=d.get("scope", "full"), **base)
+        inv.properties.set(ps)
+    else:
+        raise Bad("Unknown role.")
+    mail_invite(inv, d.get("welcome", ""))
+    return Response({"id": inv.id, "link": invite_link(inv)}, status=201)
+
+
+@api_view(["POST", "DELETE"])
+def invite_action(request, pk):
+    need(request.user, "landlord")
+    inv = Invite.objects.filter(pk=pk, invited_by=request.user, accepted=False).first()
+    if not inv: raise Bad("Invitation not found.")
+    if request.method == "DELETE":
+        inv.delete(); return Response({"detail": "Invitation revoked."})
+    inv.expires = timezone.now() + timedelta(days=7); inv.save(); mail_invite(inv)
+    return Response({"detail": "Invitation re-sent."})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def invite_detail(request, token):
+    inv = Invite.objects.filter(token=token, accepted=False, expires__gt=timezone.now()).first()
+    if not inv: return Response({"detail": "This invitation is invalid, used or expired."}, status=404)
+    if request.method == "GET":
+        return Response({"name": inv.name, "role": inv.role, "email": inv.email})
+    d = dict(request.data, name=inv.name, email=inv.email, phone=inv.phone)
+    with transaction.atomic():
+        u = make_user(d, inv.role, minlen=10)
+        if inv.role == "tenant":
+            Tenant.objects.create(user=u, unit=inv.unit)
+        else:
+            for p in inv.properties.all(): p.managers.add(u)
+        inv.accepted = True; inv.save()
+    return Response(session(u), status=201)
+
+
+@api_view(["GET"])
+def managers(request):
+    need(request.user, "landlord", "admin")
+    ms = User.objects.filter(role="manager", managed_properties__in=props_for(request.user)).distinct()
+    out = []
+    for m in ms:
+        ps = m.managed_properties.filter(pk__in=props_for(request.user))
+        out.append({"id": m.id, "name": m.name, "email": m.email, "phone": m.phone, "since": m.date_joined.isoformat(),
+                    "last_login": m.last_login.isoformat() if m.last_login else "",
+                    "properties": [{"name": p.name, "units": p.units.count()} for p in ps]})
+    units = sum(p.units.count() for p in props_for(request.user))
+    covered = sum(p.units.count() for p in props_for(request.user).filter(managers__isnull=False).distinct())
+    return Response({"managers": out, "units": units, "covered": covered,
+                     "properties": [{"id": p.id, "name": p.name, "units": p.units.count()} for p in props_for(request.user)]})
+
+
+@api_view(["GET"])
+def manager_directory(request):
+    need(request.user, "landlord", "admin")
+    return Response([{"id": m.id, "name": m.name, "headline": m.headline, "bio": m.bio, "experience": m.experience_years,
+                      "areas": m.service_areas, "skills": m.skills, "types": m.property_types}
+                     for m in User.objects.filter(role="manager", listed=True)])
+
+
+@api_view(["GET", "PUT"])
+def manager_profile(request):
+    u = request.user
+    need(u, "manager")
+    if request.method == "PUT":
+        d = request.data
+        u.headline, u.bio = d.get("headline", "")[:100], d.get("bio", "")[:1000]
+        u.experience_years, u.service_areas = int(d.get("experienceYears") or 0), d.get("serviceAreas", "")[:200]
+        u.skills, u.property_types, u.listed = d.get("skills", []), d.get("propertyTypes", []), bool(d.get("listed"))
+        u.save()
+    return Response({"headline": u.headline, "bio": u.bio, "experienceYears": u.experience_years, "serviceAreas": u.service_areas,
+                     "skills": u.skills, "propertyTypes": u.property_types, "listed": u.listed})
+
+
+@api_view(["GET"])
+def admin_overview(request):
+    need(request.user, "admin")
+    out = []
+    for l in User.objects.filter(role="landlord"):
+        ps = Property.objects.filter(owner=l).prefetch_related("units__tenants")
+        out.append({"id": l.id, "name": l.name, "email": l.email, "phone": l.phone, "properties": [prop_dict(p) for p in ps]})
+    return Response({"stats": {"landlords": len(out), "properties": Property.objects.count(), "units": Unit.objects.count(),
+                               "tenants": Tenant.objects.count(), "managers": User.objects.filter(role="manager").count(),
+                               "admins": User.objects.filter(role="admin").count()}, "landlords": out})
+
+
+# ------------------------------------------------------------------ payments
+def urls_for(ps):
+    base = f"{settings.PUBLIC_API_ORIGIN}/api/mpesa/c2b/{ps.callback_token}"
+    return {"confirmationUrl": base + "/confirmation/", "validationUrl": base + "/validation/"}
+
+
+@api_view(["GET", "PUT"])
+def payment_settings(request):
+    need(request.user, "landlord")
+    ps, _ = PaymentSettings.objects.get_or_create(landlord=request.user)
+    if request.method == "PUT":
+        d = request.data
+        code = str(d.get("shortCode", "")).strip()
+        if not (code.isdigit() and 5 <= len(code) <= 6): raise Bad("PayBill must be 5 or 6 digits.")
+        ps.shortcode, ps.bank_name = code, d.get("bankName", "")[:80]
+        ps.bank_account_name, ps.bank_account_number = d.get("bankAccountName", "")[:120], d.get("bankAccountNumber", "")[:40]
+        ps.callback_token = new_token(); ps.save()          # re-saving rotates the private token
+    return Response({"shortCode": ps.shortcode, "bankName": ps.bank_name, "bankAccountName": ps.bank_account_name,
+                     "bankAccountNumber": ps.bank_account_number, **(urls_for(ps) if ps.shortcode else {})})
+
+
+@api_view(["POST"])
+def generate_charges(request):
+    need(request.user, "landlord")
+    d = request.data
+    month, year, due = int(d.get("month", 0)), int(d.get("year", 0)), day(d.get("dueDate"), "due date")
+    if not 1 <= month <= 12: raise Bad("Month must be 1-12.")
+    made = 0
+    for t in tenants_for(request.user).filter(unit__isnull=False):
+        _, new = RentCharge.objects.get_or_create(tenant=t, month=month, year=year, defaults={"due_date": due, "amount": t.unit.rent})
+        made += new
+    return Response({"created": made})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def c2b_validation(request, token):
+    return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def c2b_confirmation(request, token):
+    """Daraja C2B confirmation: apply the payment to the tenant's oldest unpaid charge(s)."""
+    ps = PaymentSettings.objects.filter(callback_token=token).first()
+    if not ps: return Response({"detail": "Unknown callback"}, status=404)
+    d = request.data
+    trans = str(d.get("TransID", "")).strip()
+    t = Tenant.objects.filter(payment_ref=str(d.get("BillRefNumber", "")).strip().upper(), unit__property__owner=ps.landlord).first()
+    if trans and t and not Payment.objects.filter(receipt=trans).exists():
+        left, first = Decimal(str(d.get("TransAmount", 0))), None
+        with transaction.atomic():
+            for c in t.charges.select_for_update().order_by("year", "month"):
+                if left <= 0: break
+                take = min(left, c.outstanding)
+                if take > 0:
+                    c.paid += take; c.save(); left -= take; first = first or c
+            Payment.objects.create(tenant=t, charge=first, amount=Decimal(str(d.get("TransAmount", 0))), receipt=trans,
+                                   payer_phone=str(d.get("MSISDN", ""))[:20])
+    return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+def month_rows(u, month, year):
+    qs = RentCharge.objects.filter(tenant__in=tenants_for(u), month=month, year=year).select_related("tenant__user", "tenant__unit__property")
+    rows = []
+    for c in qs:
+        p = c.payments.first()
+        st = "paid" if c.outstanding <= 0 else ("overdue" if c.overdue else "pending")
+        rows.append({"id": c.id, "tenant": c.tenant.user.name, "email": c.tenant.user.email, "unit": c.tenant.unit.name if c.tenant.unit else "",
+                     "property": c.tenant.unit.property.name if c.tenant.unit else "", "property_id": c.tenant.unit.property_id if c.tenant.unit else None,
+                     "amount": float(c.amount), "paid": float(c.paid), "due": c.due_date.isoformat(), "status": st,
+                     "paid_at": p.paid_at.isoformat() if p else "", "method": p.method if p else ""})
+    return rows
+
+
+@api_view(["GET"])
+def payment_report(request):
+    need(request.user, *STAFF)
+    today = timezone.localdate()
+    month, year = int(request.GET.get("month") or today.month), int(request.GET.get("year") or today.year)
+    rows = month_rows(request.user, month, year)
+    exp, col = sum(r["amount"] for r in rows), sum(r["paid"] for r in rows)
+    trend = []
+    for m in range(1, 13):
+        rs = RentCharge.objects.filter(tenant__in=tenants_for(request.user), month=m, year=year)
+        e = sum(float(c.amount) for c in rs); p = sum(float(c.paid) for c in rs)
+        trend.append({"month": m, "rate": round(100 * p / e) if e else 0})
+    return Response({"rows": rows, "expected": exp, "collected": col, "balance": exp - col, "rate": round(100 * col / exp) if exp else 0,
+                     "trend": trend, "properties": [{"id": p.id, "name": p.name} for p in props_for(request.user)]})
+
+
+@api_view(["GET"])
+def dashboard(request):
+    need(request.user, *STAFF)
+    u, today = request.user, timezone.localdate()
+    rows = month_rows(u, today.month, today.year)
+    exp, col = sum(r["amount"] for r in rows), sum(r["paid"] for r in rows)
+    p = property_qs(u).first()
+    mt = MaintenanceRequest.objects.filter(tenant__in=tenants_for(u)).exclude(status="resolved").select_related("tenant__user", "tenant__unit")[:3]
+    return Response({
+        "property": prop_dict(p) if p else None, "month": f"{calendar.month_name[today.month]} {today.year}",
+        "expected": exp, "collected": col, "balance": exp - col, "rate": round(100 * col / exp) if exp else 0,
+        "units_paid": sum(1 for r in rows if r["status"] == "paid"), "units_open": sum(1 for r in rows if r["status"] != "paid"),
+        "overdue": [r for r in rows if r["status"] == "overdue"][:3],
+        "pending_extensions": ExtensionRequest.objects.filter(tenant__in=tenants_for(u), status="pending").count(),
+        "requests": [{"title": m.title, "unit": m.tenant.unit.name if m.tenant.unit else "", "tenant": m.tenant.user.name, "status": m.status, "note": m.description} for m in mt],
+        "unit_count": sum(x.units.count() for x in props_for(u))})
+
+
+# ------------------------------------------------------------------ tenant requests
+def req_scope(model, u):
+    return model.objects.filter(tenant__in=tenants_for(u)).select_related("tenant__user", "tenant__unit__property")
+
+
+def base(r):
+    t = r.tenant
+    return {"id": r.id, "tenant": t.user.name, "email": t.user.email, "phone": t.user.phone, "unit": t.unit.name if t.unit else "",
+            "property": t.unit.property.name if t.unit else "", "property_id": t.unit.property_id if t.unit else None,
+            "status": r.status, "created": r.created.isoformat()}
+
+
+def decide(request, model, pk, ok_value):
+    need(request.user, *STAFF)
+    r = req_scope(model, request.user).filter(pk=pk).first()
+    if not r: raise Bad("Request not found.")
+    if request.data.get("status") not in ok_value: raise Bad("Invalid status.")
+    return r
+
+
+@api_view(["GET", "POST"])
+def extensions(request):
+    u = request.user
+    if request.method == "POST":
+        need(u, "tenant")
+        t = Tenant.objects.get(user=u)
+        days = int(request.data.get("days") or 0)
+        if not 1 <= days <= 14: raise Bad("Choose 1 to 14 extra days.")
+        c = t.charges.filter(paid__lt=F("amount")).order_by("year", "month").first()
+        due = c.due_date if c else timezone.localdate()
+        ExtensionRequest.objects.create(tenant=t, charge=c, extra_days=days, new_due_date=due + timedelta(days=days),
+                                        plan=request.data.get("plan", "full"), reason=request.data.get("reason", "")[:60], notes=request.data.get("notes", "")[:300])
+        return Response({"detail": "Extension request sent."}, status=201)
+    out = []
+    for r in req_scope(ExtensionRequest, u):
+        c = r.charge
+        out.append({**base(r), "extra_days": r.extra_days, "new_due": r.new_due_date.isoformat(), "plan": r.plan, "reason": r.reason, "notes": r.notes,
+                    "rent": float(r.tenant.unit.rent) if r.tenant.unit else 0, "due": c.due_date.isoformat() if c else "",
+                    "ref": f"EXT-{r.created:%y%m}-{r.tenant.unit.name if r.tenant.unit else r.pk}",
+                    "months": max(1, (timezone.localdate() - r.tenant.move_in).days // 30),
+                    "overdue_count": sum(1 for x in r.tenant.charges.all() if x.overdue),
+                    "prior": r.tenant.extensions.filter(status="approved").exclude(pk=r.pk).count()})
+    return Response(out)
+
+
+@api_view(["PATCH"])
+def extension_decide(request, pk):
+    r = decide(request, ExtensionRequest, pk, ("approved", "denied"))
+    r.status = request.data["status"]; r.save()
+    if r.status == "approved" and r.charge:
+        r.charge.due_date = r.new_due_date; r.charge.save()
+    return Response({"detail": "Updated."})
+
+
+@api_view(["GET", "POST"])
+def relocations(request):
+    u = request.user
+    if request.method == "POST":
+        need(u, "tenant")
+        d = request.data
+        RelocationRequest.objects.create(tenant=Tenant.objects.get(user=u), move_type=d.get("move_type", "another-unit"),
+                                         move_date=day(d.get("move_date"), "move date"), notes=d.get("notes", "")[:500])
+        return Response({"detail": "Request sent."}, status=201)
+    return Response([{**base(r), "move_type": r.move_type, "move_date": r.move_date.isoformat(), "notes": r.notes, "ref": f"R-{1000 + r.pk}"}
+                     for r in req_scope(RelocationRequest, u)])
+
+
+@api_view(["PATCH"])
+def relocation_decide(request, pk):
+    r = decide(request, RelocationRequest, pk, ("approved", "denied"))
+    r.status = request.data["status"]; r.save()
+    return Response({"detail": "Updated."})
+
+
+def maint_dict(m):
+    return {**base(m), "code": m.code, "title": m.title, "description": m.description, "category": m.category, "urgency": m.urgency,
+            "visit_date": m.visit_date.isoformat() if m.visit_date else "", "visit_slot": m.visit_slot, "note": m.manager_note,
+            "manager": (m.tenant.unit.property.managers.first().name if m.tenant.unit and m.tenant.unit.property.managers.first() else "")}
+
+
+@api_view(["GET", "POST"])
+def maintenance(request):
+    u = request.user
+    if request.method == "POST":
+        need(u, "tenant")
+        d = request.data
+        if not (d.get("title") or "").strip(): raise Bad("Please give the issue a title.")
+        m = MaintenanceRequest.objects.create(tenant=Tenant.objects.get(user=u), title=d["title"][:120], description=d.get("description", ""),
+                                              category=d.get("category", ""), urgency=d.get("urgency", ""), access_ok=bool(d.get("access_ok")),
+                                              phone=d.get("phone", ""), preferred_date=d.get("visit_date", ""), preferred_slot=d.get("visit_slot", ""))
+        return Response(maint_dict(m), status=201)
+    return Response([maint_dict(m) for m in req_scope(MaintenanceRequest, u)])
+
+
+@api_view(["PATCH"])
+def maintenance_update(request, pk):
+    m = decide(request, MaintenanceRequest, pk, [s for s, _ in MaintenanceRequest.STATUS])
+    d = request.data
+    m.status = d["status"]
+    if d.get("visit_date"): m.visit_date = day(d["visit_date"], "visit date")
+    m.visit_slot, m.manager_note = d.get("visit_slot", m.visit_slot), d.get("note", m.manager_note)
+    m.save()
+    return Response(maint_dict(m))
