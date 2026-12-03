@@ -88,6 +88,8 @@ EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0") == "1"
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "webmaster@localhost")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5500")
 
+
+
 # ---- Makazi Care additions
 PASSWORD_RESET_TIMEOUT = 3600            # reset links expire after one hour
 PUBLIC_API_ORIGIN = os.getenv("PUBLIC_API_ORIGIN", "http://localhost:8000")   # must be HTTPS for live Daraja callbacks

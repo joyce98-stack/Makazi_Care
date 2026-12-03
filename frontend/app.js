@@ -297,7 +297,7 @@
     $$('a[href^="mailto:invites"]').forEach((a) => { a.removeAttribute("href"); a.setAttribute("role", "button"); a.addEventListener("click", () => new bootstrap.Modal(m).show()); });
     onSubmit($("#inviteTenantForm"), async (v, f) => {
       const r = await api("/invites/", { method: "POST", body: { ...v, role: "tenant" } });
-      notice(f, "Invitation sent. Share this link if the email does not arrive: " + r.link, true);
+      notice(f, r.emailed ? `Invitation emailed to ${v.email}.` : "The invitation was created, but the email could not be sent. Share this link with the tenant: " + r.link, true);
     });
   };
 
@@ -326,14 +326,17 @@
     draw(data, invs);
     $("#managerRecords").addEventListener("click", async (e) => {
       const r = e.target.closest("[data-resend]"), v = e.target.closest("[data-revoke]");
-      if (r) { await api(`/invites/${r.dataset.resend}/`, { method: "POST" }); r.textContent = "Sent ✓"; }
+      if (r) { const x = await api(`/invites/${r.dataset.resend}/`, { method: "POST" }); r.textContent = x.emailed ? "Sent ✓" : "Email failed"; if (!x.emailed) r.title = x.link; }
       if (v) { await api(`/invites/${v.dataset.revoke}/`, { method: "DELETE" }); draw(await api("/managers/"), await api("/invites/")); }
     });
     $(".prop-select-box").innerHTML = data.properties.map((p) => `<div class="form-check"><input class="form-check-input" type="checkbox" id="ap${p.id}" name="assigned_prop" value="${p.id}" checked /><label class="form-check-label" for="ap${p.id}"><strong>${esc(p.name)}</strong> (${p.units} units)</label></div>`).join("");
     onSubmit($("#onboardModal form"), async (v, f) => {
-      await api("/invites/", { method: "POST", body: { role: "manager", name: v.manager_name, email: v.manager_email, phone: v.manager_phone, scope: v.permission_scope, welcome: v.welcome_message, properties: checked("assigned_prop") } });
+      const res = await api("/invites/", { method: "POST", body: { role: "manager", name: v.manager_name, email: v.manager_email, phone: v.manager_phone, scope: v.permission_scope, welcome: v.welcome_message, properties: checked("assigned_prop") } });
       f.reset(); closeModal($("#onboardModal")); draw(await api("/managers/"), await api("/invites/"));
-      show($("#manager-onboarded"));
+      const ban = $("#manager-onboarded"), msg = $("div", ban);
+      msg.innerHTML = res.emailed ? `<strong>Manager onboarded.</strong> An invitation link was emailed to ${esc(v.manager_email)}.`
+        : `<strong>Manager onboarded, but the email could not be sent.</strong> Share this link with them: <span style="word-break:break-all">${esc(res.link)}</span>`;
+      show(ban);
     });
   };
 

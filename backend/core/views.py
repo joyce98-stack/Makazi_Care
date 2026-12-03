@@ -1,4 +1,5 @@
 import calendar
+import logging
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -264,7 +265,18 @@ def invite_link(inv):
 
 
 def mail_invite(inv, welcome=""):
-    send_mail("You're invited to Makazi Care", f"Hello {inv.name},\n\n{inv.invited_by.name} invited you to Makazi Care.\n{welcome}\nSet up your account (valid 7 days):\n{invite_link(inv)}", None, [inv.email])
+    """Email the invitation. Returns True if sent, False if the email server refused (the invite still exists)."""
+    role = "tenant" if inv.role == "tenant" else "property manager"
+    where = f"unit {inv.unit.name} at {inv.unit.property.name}" if inv.unit else ", ".join(x.name for x in inv.properties.all())
+    body = (f"Hello {inv.name},\n\n{inv.invited_by.name} has invited you to join Makazi Care as a {role}"
+            + (f" for {where}" if where else "") + ".\n\n" + (f"{welcome}\n\n" if welcome else "")
+            + f"Set up your account here (the link works once and expires on {inv.expires:%d %b %Y}):\n{invite_link(inv)}\n\nMakazi Care")
+    try:
+        send_mail("You're invited to Makazi Care", body, None, [inv.email])
+        return True
+    except Exception:
+        logging.getLogger(__name__).exception("Invitation email failed")
+        return False
 
 
 @api_view(["GET", "POST"])
@@ -293,8 +305,8 @@ def invites(request):
         inv.properties.set(ps)
     else:
         raise Bad("Unknown role.")
-    mail_invite(inv, d.get("welcome", ""))
-    return Response({"id": inv.id, "link": invite_link(inv)}, status=201)
+    emailed = mail_invite(inv, d.get("welcome", ""))
+    return Response({"id": inv.id, "link": invite_link(inv), "emailed": emailed}, status=201)
 
 
 @api_view(["POST", "DELETE"])
@@ -304,8 +316,9 @@ def invite_action(request, pk):
     if not inv: raise Bad("Invitation not found.")
     if request.method == "DELETE":
         inv.delete(); return Response({"detail": "Invitation revoked."})
-    inv.expires = timezone.now() + timedelta(days=7); inv.save(); mail_invite(inv)
-    return Response({"detail": "Invitation re-sent."})
+    inv.expires = timezone.now() + timedelta(days=7); inv.save()
+    ok = mail_invite(inv)
+    return Response({"detail": "Invitation re-sent." if ok else "The email could not be sent.", "emailed": ok, "link": invite_link(inv)})
 
 
 @api_view(["GET", "POST"])
