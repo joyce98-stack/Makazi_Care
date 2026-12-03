@@ -78,15 +78,25 @@ MPESA = {k: os.getenv("MPESA_" + k.upper(), d) for k, d in {
     "shortcode": "174379", "passkey": "", "callback_url": ""}.items()}
 
 ADMIN_CODE = os.getenv("ADMIN_CODE", "")
-EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
-EMAIL_HOST = os.getenv("EMAIL_HOST", "")
-EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587") or 587)
+# EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+# EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+# EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587") or 587)
+# EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+# EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+# EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1") == "1"
+# EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0") == "1"
+# DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "webmaster@localhost")
+# FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5500")
+
+# EMAIL(INVITATIONS AND RESETS)
+EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = True
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1") == "1"
-EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0") == "1"
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER or "webmaster@localhost")
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5500")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", f"Makazi Care <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "Makazi Care <noreply@localhost>")
+if EMAIL_HOST_USER and "EMAIL_BACKEND" not in os.environ:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend "
 
 
 
