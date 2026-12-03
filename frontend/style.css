@@ -446,7 +446,7 @@
     .site-footer a { color: #E9DECD; text-decoration: none; border-bottom: 1px solid rgba(233, 222, 205, .35); }
     .site-footer a:hover { color: #fff; border-bottom-color: #fff; }
 
-    # LANDLORD HOMEPAGE
+    /* # LANDLORD HOMEPAGE */
      :root {
       --cream: #7a5203;
       --paper: #FFFDF8;
@@ -670,7 +670,7 @@
     .site-footer a:hover { color: #fff; border-bottom-color: #fff; }
 
 
-    # >>> Property manager homepage --------
+    /* #  PROPERTY MANAGER HOMEPAGE -------- */
     :root {
       --cream: #FAF7F1;
       --paper: #FFFDF8;
