@@ -54,16 +54,29 @@
   const closeModal = (el) => { if (window.bootstrap && el) (bootstrap.Modal.getInstance(el) || new bootstrap.Modal(el)).hide(); };
   const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
-  // ---------- page chrome: user name, avatar and a log-out link
+  // ---------- page chrome: one consistent navbar per role, user name/avatar, log-out
+  const MENU = {
+    landlord: [["landlordhomepage", "Dashboard"], ["tenantslist", "Tenants"], ["apartments", "Apartments"], ["propertymanagerlist", "Managers"], ["extensionrequests", "Extensions"], ["paymentreport", "Payment report"], ["collections", "Payment setup"]],
+    manager: [["propertymanager", "Overview"], ["apartments", "Apartments"], ["tenantslist", "Tenants"], ["pmrequests", "Requests"], ["pmpaymentreport", "Payments"], ["manager-profile", "My listing"]],
+    tenant: [["tenanthomepage", "Home"], ["tenantreceipts", "Receipts"], ["maintenance", "Maintenance"], ["relocation", "Relocation"], ["extension", "Extension"]],
+  };
   function chrome() {
     const u = user(); if (!u) return;
     $$(".avatar, .manager-avatar").forEach((a) => { a.textContent = initials(u.name); const n = a.nextElementSibling; if (n) n.textContent = u.name; });
-    const nav = $$(".navbar-nav").pop();
-    if (nav && $(".navbar")) {
-      const li = document.createElement("li"); li.className = "nav-item";
-      li.innerHTML = '<a class="nav-link" href="#">Log out</a>'; li.firstChild.addEventListener("click", (e) => { e.preventDefault(); logout(); });
-      nav.appendChild(li);
+    const collapse = $(".navbar-collapse"), menu = MENU[u.role];
+    if (!collapse || !$(".navbar")) return;
+    const out = '<li class="nav-item"><a class="nav-link" href="#" data-logout>Log out</a></li>';
+    if (menu) {
+      const keep = $(":scope > .d-flex", collapse);          // avatar + name block, if the page has one
+      collapse.innerHTML = '<ul class="navbar-nav me-auto gap-lg-1">' + menu.map(([p, l]) =>
+        `<li class="nav-item"><a class="nav-link${p === page ? " active" : ""}"${p === page ? ' aria-current="page"' : ""} href="${p}.html">${l}</a></li>`).join("") +
+        `</ul><ul class="navbar-nav ms-lg-2">${out}</ul>`;
+      if (keep) collapse.appendChild(keep);
+    } else {                                                  // admin page keeps its own in-page links
+      const nav = $$(".navbar-nav", collapse).pop();
+      if (nav) nav.insertAdjacentHTML("beforeend", out);
     }
+    const lo = $("[data-logout]"); if (lo) lo.addEventListener("click", (e) => { e.preventDefault(); logout(); });
   }
   // Property filter pills (replace the sample "J.Crown / Casa Verde" pills with the user's real properties)
   function propertyPills(fieldset, props, onChange, cls = { input: "filter-input", label: "filter-label", wrap: ".filter-options" }) {
