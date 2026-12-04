@@ -4446,3 +4446,60 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
 
 
 /* >>>>> TENANT PAY PAGE */
+/* tenantpaypage.css - extra styles for the tenant "Pay rent" page.
+   Load it AFTER style.css. The balance card (.latest), bank row (.help), heading row (.section-head)
+   and payment list (.receipts) already come from style.css; this file only adds the page-specific details. */
+
+/* ---------- Balance card: PayBill and account number ---------- */
+.latest-foot { gap: 1.4rem 2.2rem; }
+.latest-foot > div { min-width: 9rem; }
+.latest-foot small { display: block; opacity: 0.75; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.68rem; font-weight: 700; }
+#payPaybill,
+#payRef {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;                 /* one click selects the whole number, easy to copy */
+}
+#payRef { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: 0.1em; }
+#payBalance { line-height: 1.05; }
+
+/* ---------- Bank transfer details ---------- */
+.help #payBank { flex: 1 1 16rem; line-height: 1.55; word-break: break-word; }
+.help #payBank b { color: var(--ink, #2F2720); font-weight: 600; }
+
+/* ---------- Heading row with the month filter ---------- */
+.section-head { align-items: center; gap: 0.8rem; flex-wrap: wrap; }
+#payMonth {
+  border-radius: 999px;
+  border: 1px solid var(--line, #E7DFCD);
+  background-color: #fff;
+  color: var(--ink, #2F2720);
+  font-weight: 500;
+  padding: 0.4rem 2rem 0.4rem 0.9rem;
+  cursor: pointer;
+}
+#payMonth:focus {
+  border-color: var(--sage-600, #5A7053);
+  box-shadow: 0 0 0 0.2rem rgba(90, 112, 83, 0.18);
+}
+
+/* ---------- Payments list ---------- */
+#payList .receipt .r-amount { font-variant-numeric: tabular-nums; }
+#payList > p {                      /* "No payments for this period." */
+  margin: 0;
+  padding: 1.6rem 1rem;
+  text-align: center;
+  color: var(--muted, #6E6355);
+}
+
+/* ---------- Small screens ---------- */
+@media (max-width: 575.98px) {
+  .latest-foot > div { min-width: 0; flex: 1 1 100%; }
+  #payPaybill, #payRef { font-size: 1.2rem; }
+  .section-head { align-items: flex-start; }
+  #payMonth { width: 100%; max-width: none !important; }
+}
