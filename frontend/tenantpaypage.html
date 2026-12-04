@@ -1,32 +1,92 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pay Rent </title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Makazi Care — Pay Rent</title>
+  <meta name="theme-color" content="#FAF7F1" />
 
-    
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..650;1,9..144,400..650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
   <!-- Bootstrap 5 + Bootstrap Icons -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
- 
-
+  <link rel="stylesheet" href="style.css ">
+  <style>
+    
+  </style>
 </head>
+
 <body>
-    <!-- receipts  balance  filter by month -->
-   
-    
-        <div class="container">
-        <div class="row">
+  <!-- ============ NAVBAR ============ -->
+  <nav class="navbar navbar-expand-lg sticky-top" aria-label="Tenant navigation">
+    <div class="container">
+      <a class="navbar-brand d-flex align-items-center gap-2 me-4" href="tenanthomepage.html">
+        <span class="brand-mark"><i class="bi bi-house-door" aria-hidden="true"></i></span>
+        <span>
+          <span class="brand-name d-block">MAKAZI CARE</span>
+          <span class="brand-sub d-block">Tenant</span>
+        </span>
+      </a>
 
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#tenantNav"
+              aria-controls="tenantNav" aria-expanded="false" aria-label="Toggle navigation">
+        <i class="bi bi-list" aria-hidden="true"></i>
+      </button>
+
+      <div class="collapse navbar-collapse" id="tenantNav">
+        <ul class="navbar-nav me-auto gap-lg-1">
+          <li class="nav-item"><a class="nav-link" href="tenanthomepage.html">Home</a></li>
+          <li class="nav-item"><a class="nav-link active" aria-current="page" href="#top">Receipts</a></li>
+          <li class="nav-item"><a class="nav-link" href="maintenance.html">Maintenance</a></li>
+          <li class="nav-item"><a class="nav-link" href="relocation.html">Relocation</a></li>
+        </ul>
+        <div class="d-flex align-items-center gap-2 mt-3 mt-lg-0">
+          <span class="avatar" aria-hidden="true">JD</span>
+          <span class="small fw-semibold">John Doe</span>
         </div>
+      </div>
+    </div>
+  </nav>
 
-
+  <!-- ============ CONTENT ============ -->
+  <main class="page" id="top">
+    <div class="container">
+      <div class="narrow">
+        <h1 class="page-title">Pay <em>rent.</em></h1>
+        <p class="page-sub">Pay by M-Pesa PayBill or bank transfer. Your balance updates automatically once the payment is confirmed.</p>
+        <section class="latest" aria-labelledby="payTitle">
+          <p class="latest-label" id="payTitle"><i class="bi bi-wallet2" aria-hidden="true"></i>Balance due</p>
+          <p class="latest-amount" id="payBalance">—</p>
+          <p class="latest-desc" id="payDue">—</p>
+          <div class="latest-foot">
+            <div><small>M-Pesa PayBill</small><b id="payPaybill">Not set up yet</b></div>
+            <div><small>Account number</small><b id="payRef">—</b></div>
+          </div>
+        </section>
+        <div class="help"><i class="bi bi-bank" aria-hidden="true"></i><span id="payBank">Bank details are not set up yet.</span></div>
+        <div class="section-head">
+          <h2>Payments</h2>
+          <select class="form-select form-select-sm" id="payMonth" aria-label="Filter payments by month" style="max-width:11rem"><option value="">All months</option></select>
         </div>
+        <div class="receipts" id="payList"></div>
+      </div>
+    </div>
+  </main>
 
-    
+  <!-- ============ FOOTER ============ -->
+  <footer class="site-footer">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>© 2026 Makazi Care · Tenant Receipts  portal</span>
+      <span><i class="bi bi-envelope me-1" aria-hidden="true"></i><a href="mailto:makazicare@gmail.com">makazicare@gmail.com</a></span>
+    </div>
+  </footer>
 
-
+  <!-- Bootstrap bundle (mobile navbar toggle only) -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

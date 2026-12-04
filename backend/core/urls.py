@@ -7,7 +7,7 @@ urlpatterns = [
     path("auth/register/admin/", v.register_admin), path("admin/admins/", v.create_admin), path("admin/overview/", v.admin_overview),
     path("properties/", v.properties), path("tenants/", v.tenants), path("tenant/home/", v.tenant_home), path("tenant/receipts/", v.tenant_receipts),
     path("invites/", v.invites), path("invites/<int:pk>/", v.invite_action), path("invites/<str:token>/", v.invite_detail),
-    path("managers/", v.managers), path("manager-directory/", v.manager_directory), path("manager/profile/", v.manager_profile),
+    path("managers/", v.managers), path("manager-directory/", v.manager_directory), path("marketplace/", v.marketplace), path("manager/profile/", v.manager_profile),
     path("payment-settings/", v.payment_settings), path("charges/generate/", v.generate_charges),
     path("mpesa/c2b/<str:token>/validation/", v.c2b_validation), path("mpesa/c2b/<str:token>/confirmation/", v.c2b_confirmation),
     path("reports/payments/", v.payment_report), path("dashboard/", v.dashboard),

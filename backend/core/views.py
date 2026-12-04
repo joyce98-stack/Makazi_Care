@@ -255,6 +255,8 @@ def tenant_receipts(request):
              "covers": f"{calendar.month_name[p.charge.month]} {p.charge.year}" if p.charge else "Rent"} for p in (t.payments.select_related("charge")[:12] if t else [])]
     nxt = t.charges.filter(paid__lt=F("amount")).order_by("year", "month").first() if t else None
     return Response({"unit": t.unit.name if t and t.unit else "", "property": t.unit.property.name if t and t.unit else "",
+                     "manager": (t.unit.property.managers.first().name if t and t.unit and t.unit.property.managers.first() else ""),
+                     "manager_email": (t.unit.property.managers.first().email if t and t.unit and t.unit.property.managers.first() else ""),
                      "payments": rows, "next_due": nxt.due_date.isoformat() if nxt else "", "balance": float(nxt.outstanding) if nxt else 0})
 
 
@@ -531,9 +533,9 @@ def extensions(request):
         if not 1 <= days <= 14: raise Bad("Choose 1 to 14 extra days.")
         c = t.charges.filter(paid__lt=F("amount")).order_by("year", "month").first()
         due = c.due_date if c else timezone.localdate()
-        ExtensionRequest.objects.create(tenant=t, charge=c, extra_days=days, new_due_date=due + timedelta(days=days),
+        e = ExtensionRequest.objects.create(tenant=t, charge=c, extra_days=days, new_due_date=due + timedelta(days=days),
                                         plan=request.data.get("plan", "full"), reason=request.data.get("reason", "")[:60], notes=request.data.get("notes", "")[:300])
-        return Response({"detail": "Extension request sent."}, status=201)
+        return Response({"detail": "Extension request sent.", "ref": f"EXT-{e.created:%y%m}-{t.unit.name if t.unit else e.pk}"}, status=201)
     out = []
     for r in req_scope(ExtensionRequest, u):
         c = r.charge
@@ -561,9 +563,9 @@ def relocations(request):
     if request.method == "POST":
         need(u, "tenant")
         d = request.data
-        RelocationRequest.objects.create(tenant=Tenant.objects.get(user=u), move_type=d.get("move_type", "another-unit"),
+        rq = RelocationRequest.objects.create(tenant=Tenant.objects.get(user=u), move_type=d.get("move_type", "another-unit"),
                                          move_date=day(d.get("move_date"), "move date"), notes=d.get("notes", "")[:500])
-        return Response({"detail": "Request sent."}, status=201)
+        return Response({"detail": "Request sent.", "ref": f"R-{1000 + rq.pk}"}, status=201)
     return Response([{**base(r), "move_type": r.move_type, "move_date": r.move_date.isoformat(), "notes": r.notes, "ref": f"R-{1000 + r.pk}"}
                      for r in req_scope(RelocationRequest, u)])
 
@@ -604,3 +606,17 @@ def maintenance_update(request, pk):
     m.visit_slot, m.manager_note = d.get("visit_slot", m.visit_slot), d.get("note", m.manager_note)
     m.save()
     return Response(maint_dict(m))
+
+
+@api_view(["GET"])
+def marketplace(request):
+    """Managers browse apartments, their landlords, and whether each already has a manager."""
+    need(request.user, "manager", "admin")
+    out = []
+    for p in Property.objects.select_related("owner").prefetch_related("units__tenants", "managers"):
+        d = prop_dict(p)
+        d.pop("managers", None); d.pop("unit_list", None)          # do not expose other managers' names
+        d["landlord"] = {"name": p.owner.name, "email": p.owner.email, "phone": p.owner.phone}
+        d["status"] = "yours" if request.user in p.managers.all() else ("managed" if p.managers.all() else "open")
+        out.append(d)
+    return Response(out)

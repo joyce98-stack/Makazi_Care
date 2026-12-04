@@ -4361,3 +4361,85 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
       .collection-panel-head h2, .app-data-panel-title { font-size: 1.15rem; }
     }
   
+    /*FIND APARTMENTS PAGE  */
+    /* findapartments.css - extra styles for the property manager's "Find apartments" page.
+   Load it AFTER style.css. It reuses your existing colour variables and only adds what this page needs. */
+
+/* ---------- Search and filter bar ---------- */
+.mkt-bar {
+  background: var(--paper, #FFFDF8);
+  border: 1px solid var(--line, #E7DFCD);
+  border-radius: 18px;
+  padding: 0.9rem;
+  box-shadow: 0 10px 26px -18px rgba(46, 56, 43, 0.22);
+}
+.mkt-bar .form-control,
+.mkt-bar .form-select {
+  border-radius: 12px;
+  border-color: var(--line, #E7DFCD);
+  background-color: #fff;
+  color: var(--ink, #2F2720);
+  padding-block: 0.6rem;
+}
+.mkt-bar .form-control:focus,
+.mkt-bar .form-select:focus {
+  border-color: var(--sage-600, #5A7053);
+  box-shadow: 0 0 0 0.2rem rgba(90, 112, 83, 0.18);
+}
+#mktCount {
+  justify-content: flex-end;
+  font-weight: 600;
+  color: var(--muted, #6E6355);
+  white-space: nowrap;
+}
+@media (max-width: 767.98px) { #mktCount { justify-content: flex-start; } }
+
+/* ---------- Apartment cards ---------- */
+#mktList { gap: 1.2rem; }
+#mktList .apt { transition: box-shadow 0.2s ease, transform 0.2s ease; }
+#mktList .apt:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 22px 40px -26px rgba(46, 56, 43, 0.4);
+}
+@media (prefers-reduced-motion: reduce) {
+  #mktList .apt { transition: none; }
+  #mktList .apt:hover { transform: none; }
+}
+
+/* Manager status badge: needs a manager / has a manager / managed by you */
+#mktList .status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+#mktList .status-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#mktList .badge-pending  { background: var(--brown-100, #EEE5D5); color: var(--brown-700, #5F4630); }   /* needs a manager */
+#mktList .badge-approved { background: #ECE7DC; color: var(--muted, #6E6355); }                          /* has a manager  */
+#mktList .badge-active   { background: var(--sage-100, #E3EADF); color: var(--sage-800, #3A4A38); }     /* managed by you */
+
+/* Landlord line */
+#mktList .apt-meta { word-break: break-word; }
+#mktList .apt-meta b { color: var(--ink, #2F2720); font-weight: 600; }
+#mktList .apt-meta a { color: var(--sage-600, #5A7053); text-decoration: none; font-weight: 500; }
+#mktList .apt-meta a:hover { color: var(--brown-700, #5F4630); text-decoration: underline; }
+#mktList .apt-meta + .apt-meta {
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+  border-top: 1px dashed var(--line, #E7DFCD);
+}
+
+/* Empty / loading message */
+#mktList .app-data-panel { text-align: center; color: var(--muted, #6E6355); }
+

@@ -17,7 +17,7 @@
     adminhomepage: ["admin"], landlordhomepage: ["landlord"], collections: ["landlord"], paymentreport: ["landlord"], propertymanagerlist: ["landlord"],
     apartments: ["landlord", "manager"], tenantslist: ["landlord", "manager"], extensionrequests: ["landlord", "manager"],
     propertymanager: ["manager"], pmpaymentreport: ["manager"], pmrequests: ["manager"], "manager-profile": ["manager"],
-    tenanthomepage: ["tenant"], tenantreceipts: ["tenant"], extension: ["tenant"], relocation: ["tenant"], maintenance: ["tenant"],
+    findapartments: ["manager"], tenanthomepage: ["tenant"], tenantpaypage: ["tenant"], tenantreceipts: ["tenant"], extension: ["tenant"], relocation: ["tenant"], maintenance: ["tenant"],
   };
   const user = () => { try { return JSON.parse(localStorage.getItem("user")); } catch { return null; } };
   const logout = () => { localStorage.clear(); location.href = "authpage.html"; };
@@ -57,8 +57,8 @@
   // ---------- page chrome: one consistent navbar per role, user name/avatar, log-out
   const MENU = {
     landlord: [["landlordhomepage", "Dashboard"], ["tenantslist", "Tenants"], ["apartments", "Apartments"], ["propertymanagerlist", "Managers"], ["extensionrequests", "Extensions"], ["paymentreport", "Payment report"], ["collections", "Payment setup"]],
-    manager: [["propertymanager", "Overview"], ["apartments", "Apartments"], ["tenantslist", "Tenants"], ["pmrequests", "Requests"], ["pmpaymentreport", "Payments"], ["manager-profile", "My listing"]],
-    tenant: [["tenanthomepage", "Home"], ["tenantreceipts", "Receipts"], ["maintenance", "Maintenance"], ["relocation", "Relocation"], ["extension", "Extension"]],
+    manager: [["propertymanager", "Overview"], ["apartments", "My apartments"], ["findapartments", "Find apartments"], ["tenantslist", "Tenants"], ["pmrequests", "Requests"], ["pmpaymentreport", "Payments"], ["manager-profile", "My listing"]],
+    tenant: [["tenanthomepage", "Home"], ["tenantpaypage", "Pay rent"], ["tenantreceipts", "Receipts"], ["maintenance", "Maintenance"], ["relocation", "Relocation"], ["extension", "Extension"]],
   };
   function chrome() {
     const u = user(); if (!u) return;
@@ -86,6 +86,21 @@
     $$("input", box).forEach((i) => i.addEventListener("change", () => onChange(i.value)));
   }
   const readState = (name) => ($(`input[name="${name}"]:checked`) || {}).value || "";
+
+  const first = (n) => String(n || "").split(" ")[0];
+  const byText = (sel, txt) => $$(sel).find((e) => e.textContent.includes(txt));
+  const plus = (iso, n) => { const d = toDate(iso); d.setDate(d.getDate() + n); return d; };
+  const longD = (d) => d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  // Tenant pages contain design placeholders ("Mira", "John Doe", "Unit 101", "J.Crown"): swap them for the tenant's real details.
+  function personalise(h, u) {
+    const mgr = h.manager || "", who = mgr ? first(mgr) : "your manager";
+    const unit = h.unit ? "Unit " + h.unit : "your unit", prop = h.property || "your property";
+    const rules = [[/Mira or Rosa/g, mgr || "Your manager"], [/Mira Cruz/g, mgr || "Your manager"], [/(^|[.!?]\s*)Mira\b/g, (m, p) => p + (mgr ? who : "Your manager")], [/\bMira\b/g, who],
+      [/John Doe/g, u.name], [/\bJohn\b/g, first(u.name)], [/Unit 101/g, unit], [/J\.Crown Apartments/g, prop], [/J\.Crown/g, prop]];
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach((n) => { let t = n.nodeValue; rules.forEach(([re, to]) => (t = t.replace(re, to))); if (t !== n.nodeValue) n.nodeValue = t; });
+  }
 
   const H = {};
 
@@ -143,6 +158,8 @@
     $(".latest-foot b").textContent = r.next_due ? fmt(r.next_due, true) : "—";
     $(".paid-chip").innerHTML = r.balance > 0 ? `<i class="bi bi-hourglass-split"></i>Balance ${money(r.balance)}` : '<i class="bi bi-shield-check"></i>Paid in full';
     $(".section-head span").textContent = "Recent payments";
+    const hl = $(".help a");
+    if (hl) { if (r.manager_email) { hl.href = `mailto:${r.manager_email}?subject=Receipt%20question%20-%20Unit%20${encodeURIComponent(r.unit)}`; hl.textContent = "Message " + first(r.manager); } else hl.closest(".help").remove(); }
     $$("details.receipt, .list-foot", list).forEach((e) => e.remove());
     list.insertAdjacentHTML("afterbegin", r.payments.map((p, i) => `<details class="receipt"${i === 0 ? " open" : ""}><summary>
       <span class="r-icon"><i class="bi bi-receipt"></i></span><span><span class="r-month">${esc(p.covers)}</span><span class="r-date">Paid ${fmt(p.paid_at)} · ${p.method === "paybill" ? "M-Pesa PayBill" : esc(p.method)}</span></span>
@@ -153,20 +170,52 @@
     list.insertAdjacentHTML("beforeend", `<div class="list-foot"><span>Total in this list</span><b>${money(r.payments.reduce((a, p) => a + p.amount, 0))}</b></div>`);
   };
 
+  H.tenantpaypage = async () => {
+    const [h, r] = await Promise.all([api("/tenant/home/"), api("/tenant/receipts/")]);
+    $("#payBalance").textContent = money(h.balance);
+    $("#payDue").textContent = h.balance > 0 ? `Rent for ${h.unit ? "Unit " + h.unit : "your unit"}, due ${fmt(h.due_date, true)}` : "You have no rent due right now.";
+    $("#payPaybill").textContent = h.shortcode || "Not set up yet"; $("#payRef").textContent = h.ref || "—";
+    $("#payBank").innerHTML = h.bank_name ? `<b>${esc(h.bank_name)}</b> · ${esc(h.bank_account_name)} · Acc. ${esc(h.bank_account_number)} · Ref ${esc(h.ref)}` : "Bank details are not set up yet.";
+    const sel = $("#payMonth");
+    [...new Set(r.payments.map((p) => p.paid_at.slice(0, 7)))].forEach((k) => sel.add(new Option(`${MONTHS[+k.slice(5) - 1]} ${k.slice(0, 4)}`, k)));
+    const draw = () => {
+      const rows = r.payments.filter((p) => !sel.value || p.paid_at.slice(0, 7) === sel.value);
+      $("#payList").innerHTML = rows.map((p) => `<details class="receipt"><summary><span class="r-icon"><i class="bi bi-receipt"></i></span><span><span class="r-month">${esc(p.covers)}</span><span class="r-date">Paid ${fmt(p.paid_at)} · M-Pesa PayBill</span></span>
+        <span class="r-amount">${money(p.amount)}</span><span class="chev"><i class="bi bi-chevron-down"></i></span></summary><div class="r-body"><dl class="r-grid"><div><dt>Receipt no.</dt><dd>${esc(p.receipt)}</dd></div>
+        <div><dt>Covers</dt><dd>${esc(p.covers)}</dd></div><div><dt>Unit</dt><dd>${esc(r.unit)} · ${esc(r.property)}</dd></div></dl></div></details>`).join("") || '<p class="text-muted p-3">No payments for this period.</p>';
+    };
+    sel.addEventListener("change", draw); draw();
+  };
+
   H.extension = async () => {
     const [home, list] = await Promise.all([api("/tenant/home/"), api("/extensions/")]);
     $(".rent-banner-info small").textContent = `Unit ${home.unit} · ${home.property}`; $(".rent-banner-info b").textContent = money(home.rent) + " / month";
     $(".rent-banner-due b").textContent = home.due_date ? fmt(home.due_date, true) : "Not set";
+    const due = home.due_date || new Date().toISOString().slice(0, 10), mgr = home.manager || "Your manager", half = home.rent / 2;
+    const lab = (id, tag, text) => { const e = $(`label[for=${id}] ${tag}`); if (e) e.textContent = text; };
+    lab("ext7", "small", "Pay on " + longD(plus(due, 7))); lab("ext10", "small", "Pay on " + longD(plus(due, 10))); lab("extCustom", "small", "Up to 14 days past your due date");
+    lab("planFull", "b", `Pay full ${money(home.rent)} on new date`); lab("planSplit", "b", `Pay ${money(half)} on ${fmt(due)} + ${money(half)} on new date`);
+    $(".page-sub").textContent = `Request a few more days for ${MONTHS[toDate(due).getMonth()]} rent. ${mgr} will confirm it within 24 hours.`;
+    const sp = $("#extension-sent p"); if (sp) sp.textContent = `${mgr} has been notified. Once approved, your due date on the portal will update and no late fees will apply.`;
+    const nl = $("label[for=extNotes]"); if (nl) nl.childNodes[0].textContent = `Short note for ${first(mgr)} `;
+    const cn = $(".calm-notice div"); if (cn) cn.innerHTML = `<b>No late penalty on approved extensions.</b> As long as you submit before ${fmt(due)} and pay on your promised date, your tenant record remains in good standing.`;
     const hc = $(".history-card"), prev = list.find((x) => x.status !== "pending");
     if (hc) { if (!prev) hc.remove(); else { $(".history-info b", hc).textContent = `Past extension · ${fmt(prev.created, true)}`; $(".history-info span", hc).textContent = `Requested ${prev.extra_days} extra days`; $(".chip-approved", hc).textContent = prev.status; } }
     onSubmit($(".form-panel form"), async (v, f) => {
       const days = { ext7: 7, ext10: 10, extCustom: 14 }[$('input[name="extension_date"]:checked').id] || 7;
-      await api("/extensions/", { method: "POST", body: { days, plan: v.plan, reason: $("#reasonSelect").selectedOptions[0].textContent, notes: v.notes } });
+      const r = await api("/extensions/", { method: "POST", body: { days, plan: v.plan, reason: $("#reasonSelect").selectedOptions[0].textContent, notes: v.notes } });
+      $(".sent-ref").textContent = "Reference " + r.ref;
       location.hash = "#extension-sent";
     });
   };
 
-  H.relocation = () => onSubmit($(".form-panel form"), async (v) => { await api("/relocations/", { method: "POST", body: v }); location.hash = "#relocation-sent"; });
+  H.relocation = () => {
+    $("#moveDate").min = new Date().toISOString().slice(0, 10);
+    onSubmit($(".form-panel form"), async (v) => {
+      const r = await api("/relocations/", { method: "POST", body: v });
+      $(".sent-ref").textContent = "Reference " + r.ref; location.hash = "#relocation-sent";
+    });
+  };
 
   const TICKET_ICON = { plumb: "droplet", elec: "lightning-charge", air: "snow2", appl: "plug", pest: "bug", other: "tools" };
   const iconFor = (c) => TICKET_ICON[Object.keys(TICKET_ICON).find((k) => String(c).toLowerCase().includes(k))] || "tools";
@@ -189,7 +238,8 @@
     };
     draw();
     onSubmit($(".form-body"), async (v) => {
-      await api("/maintenance/", { method: "POST", body: { title: v.title, description: v.description, category: v.category, urgency: v.urgency, access_ok: !!v.access_ok, phone: v.phone, visit_date: v.visit_date, visit_slot: v.visit_slot } });
+      const made = await api("/maintenance/", { method: "POST", body: { title: v.title, description: v.description, category: v.category, urgency: v.urgency, access_ok: !!v.access_ok, phone: v.phone, visit_date: v.visit_date, visit_slot: v.visit_slot } });
+      const ref = $(".success-ref"); if (ref) ref.innerHTML = `<i class="bi bi-hash" aria-hidden="true"></i>Reference ${esc(made.code)}`;
       location.hash = "#request-sent"; draw();
     });
   };
@@ -212,6 +262,7 @@
     const fill = $(".ring .fill"), C = 2 * Math.PI * 84;
     fill.style.animation = "none"; fill.style.strokeDasharray = C; fill.style.strokeDashoffset = C * (1 - d.rate / 100);
     $(".ring-center b").textContent = d.rate + "%";
+    $(".ring").setAttribute("aria-label", `${d.rate} percent of ${d.month} rent collected`);
     const m = $$(".metric"), avg = d.unit_count ? d.expected / Math.max(1, d.units_paid + d.units_open) : 0;
     m[0].querySelector(".metric-sub").textContent = `${d.units_paid + d.units_open} units · average ${money(avg)}`; m[0].querySelector(".metric-value").textContent = money(d.expected);
     m[1].querySelector(".metric-sub").textContent = `${d.units_paid} units paid so far`; m[1].querySelector(".metric-value").textContent = money(d.collected);
@@ -268,6 +319,24 @@
     });
   };
 
+
+  // ================================================== managers: find apartments, see landlords and manager status
+  H.findapartments = async () => {
+    const list = await api("/marketplace/"), box = $("#mktList"), q = $("#mktSearch"), st = $("#mktStatus");
+    const badge = { yours: ["badge-active", "Managed by you"], managed: ["badge-approved", "Has a manager"], open: ["badge-pending", "Needs a manager"] };
+    const draw = () => {
+      const t = q.value.trim().toLowerCase();
+      const rows = list.filter((p) => (!st.value || p.status === st.value) && (!t || (p.name + " " + p.location + " " + p.landlord.name).toLowerCase().includes(t)));
+      $("#mktCount").textContent = `${rows.length} of ${list.length}`;
+      box.setAttribute("aria-busy", "false");
+      box.innerHTML = rows.map((p) => aptCard(p).replace('<table class="types">',
+        `<p class="apt-meta mb-2"><span class="status-badge ${badge[p.status][0]}">${badge[p.status][1]}</span></p>
+         <p class="apt-meta"><i class="bi bi-person"></i> Landlord: <b>${esc(p.landlord.name)}</b><span class="sep">·</span><a href="mailto:${esc(p.landlord.email)}">${esc(p.landlord.email)}</a>${p.landlord.phone ? `<span class="sep">·</span>${esc(p.landlord.phone)}` : ""}</p>
+         <table class="types">`)).join("") || '<p class="app-data-panel">No apartments match your search.</p>';
+    };
+    q.addEventListener("input", draw); st.addEventListener("change", draw); draw();
+  };
+
   // ================================================== tenants list + invite tenant
   function modal(id, title, body) {
     document.body.insertAdjacentHTML("beforeend", `<div class="modal fade" id="${id}" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
@@ -302,6 +371,7 @@
     $$("#sPaid ~ label .n, label[for=sPaid] .n").forEach((n) => (n.textContent = T.filter((t) => t.status === "paid").length));
     $$("label[for=sOver] .n").forEach((n) => (n.textContent = T.filter((t) => t.status === "overdue").length));
     $(".css-note")?.remove();
+    $(".empty")?.remove();   // sample "No overdue tenants at Casa Verde" message
     // invite tenant
     const vacant = props.flatMap((p) => p.unit_list.filter((u) => u.vacant).map((u) => ({ ...u, prop: p.name })));
     const m = modal("inviteTenantModal", "Invite a tenant", `<form id="inviteTenantForm"><div class="mb-3"><label class="form-label">Vacant unit</label><select class="form-select" name="unit" required><option value="">Choose a unit…</option>${vacant.map((u) => `<option value="${u.id}">${esc(u.prop)} · ${esc(u.name)} (${esc(u.type)}) · ${money(u.rent)}</option>`).join("")}</select></div>
@@ -325,6 +395,8 @@
     strip[0].querySelector("b").textContent = data.managers.length + " Active"; strip[0].querySelector("span:last-child").textContent = "Managers on your properties";
     strip[1].querySelector("b").textContent = invs.length + " Invite" + (invs.length === 1 ? "" : "s") + " sent"; strip[1].querySelector("span:last-child").textContent = "Awaiting setup";
     strip[2].querySelector("b").textContent = data.units + " Units"; strip[2].querySelector("span:last-child").textContent = (data.units ? Math.round((100 * data.covered) / data.units) : 0) + "% portfolio covered";
+    const sn = $(".security-note div");
+    if (sn) sn.innerHTML = "<b>Security &amp; financial safeguards:</b> Property managers only have operational access (tenants, requests and rent follow-up). They <em>cannot</em> change your PayBill or bank details, which only you control under Payment setup.";
     const tagsP = (ps) => ps.map((p) => `<span class="prop-tag"><i class="bi bi-building"></i>${esc(p.name)} (${p.units})</span>`).join("");
     const draw = (d, iv) => {
       $$("#managerRecords article.card-manager").forEach((e) => e.remove());
@@ -387,6 +459,10 @@
 
   H.pmrequests = async () => {
     const [list, props] = await Promise.all([api("/maintenance/"), api("/properties/")]);
+    const now = new Date();
+    $(".date-chip").innerHTML = `<i class="bi bi-calendar3" aria-hidden="true"></i>${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+    const lu = byText("span", "Last updated"); if (lu) lu.textContent = "Last updated " + fmt(now.toISOString(), true);
+    const sr = $("#schedule-ready span"); if (sr) sr.innerHTML = "<b>Visit scheduled.</b> The tenant can see it on their maintenance page.";
     const state = (m) => (m.status === "in_progress" ? "scheduled" : m.status);
     const lab = { new: ["status-new", "Needs review"], scheduled: ["status-scheduled", "Scheduled"], resolved: ["status-resolved", "Resolved"] };
     const box = $(".ticket-list");
@@ -458,6 +534,8 @@
       $$(".rate-all").forEach((e) => (e.textContent = t.rate + "%"));
       const upto = t.data.trend.slice(0, new Date().getFullYear() === +($("#reportYear").value) ? new Date().getMonth() + 1 : 12);
       $(".chart-plot").innerHTML = upto.slice(-7).map((m) => `<div class="bar-column"><div class="bar-track"><div class="bar-fill" style="height:${m.rate}%"></div></div><span>${MONTHS[m.month - 1].slice(0, 3)}</span></div>`).join("");
+      const sl = upto.slice(-7), cr = $(".chart-range");
+      if (cr) cr.textContent = sl.length ? `${MONTHS[sl[0].month - 1].slice(0, 3)} – ${MONTHS[sl[sl.length - 1].month - 1].slice(0, 3)} ${$("#reportYear").value}` : "No data yet";
       $$(".transaction").forEach((e) => e.remove());
       const host = $(".ledger-list") || $("#transactions");
       host.insertAdjacentHTML("beforeend", rows.map((r) => `<article class="transaction" data-property="${r.property_id}" data-status="${r.status}"><div class="person"><span class="person-avatar">${initials(r.tenant)}</span><span><span class="person-name">${esc(r.tenant)}</span><span class="person-unit">Unit ${esc(r.unit)}</span></span></div>
@@ -465,11 +543,22 @@
     },
   });
   H.pmpaymentreport = reportPage({
-    draw(rows) {
-      $$(".payment-row").forEach((e) => e.remove());
+    draw(rows, t) {
+      const now = new Date(), month = `${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+      const items = $$(".summary-item"), val = (i, v) => { const e = $(".value-all", items[i]); if (e) e.textContent = v; };
+      val(0, money(t.exp)); val(1, money(t.col)); val(2, money(t.exp - t.col));
+      $(".summary-note", items[0]).textContent = `${rows.length} unit${rows.length === 1 ? "" : "s"} billed`;
+      $(".note-all").textContent = t.over ? `${t.over} overdue tenant${t.over === 1 ? "" : "s"}` : "No overdue rent";
+      $$(".value-jc, .value-cv, .note-jc, .note-cv, .rate-jc, .rate-cv").forEach((e) => e.remove());
+      $(".rate-all").textContent = t.rate + "%";
+      $(".progress-fill").style.width = t.rate + "%";
+      $(".month-chip").innerHTML = `<i class="bi bi-calendar3" aria-hidden="true"></i>${month}`;
+      $(".collection-top strong").textContent = `${MONTHS[now.getMonth()]} collection progress`;
+      $(".ledger-heading p").textContent = `${MONTHS[now.getMonth()]} payments and overdue balances by tenant.`;
+      $$(".payment-row, .js-empty").forEach((e) => e.remove());
       $(".ledger").insertAdjacentHTML("beforeend", rows.map((r) => `<article class="payment-row" data-property="${r.property_id}" data-status="${r.status}"><div class="resident"><span class="resident-avatar">${initials(r.tenant)}</span><span><span class="resident-name">${esc(r.tenant)}</span><span class="resident-unit">Unit ${esc(r.unit)}</span></span></div>
         <span class="property-name">${esc(r.property)}</span><span class="payment-amount">${money(r.amount)}</span><span class="payment-date">${r.status === "paid" ? fmt(r.paid_at) : "Not received"}<small>${r.status === "paid" ? "M-Pesa PayBill" : "Due " + fmt(r.due)}</small></span>
-        <span><span class="status-chip status-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span>${r.status !== "paid" ? `<a class="action-link d-block mt-1" href="mailto:${esc(r.email)}?subject=Friendly%20rent%20reminder">Send reminder</a>` : ""}</span></article>`).join("") || '<p class="p-3 text-muted">No rent charges this month.</p>');
+        <span><span class="status-chip status-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span>${r.status !== "paid" ? `<a class="action-link d-block mt-1" href="mailto:${esc(r.email)}?subject=Friendly%20rent%20reminder">Send reminder</a>` : ""}</span></article>`).join("") || '<p class="js-empty p-3 text-muted">No rent charges this month yet.</p>');
     },
   });
 
@@ -496,6 +585,7 @@
       if (!roles.includes(u.role)) { location.href = HOME[u.role]; return; }
     }
     chrome();
+    if (roles && u.role === "tenant") { try { personalise(await api("/tenant/home/"), u); } catch (e) { console.error(e); } }
     try { if (H[page]) await H[page](); }
     catch (e) { console.error(e); const m = $("main") || document.body; const n = document.createElement("div"); n.className = "alert alert-danger container mt-3"; n.textContent = e.message; m.prepend(n); }
   });
