@@ -106,7 +106,7 @@ def register_landlord(request):
 @authentication_classes([])
 def register_manager(request):
     d = request.data
-    if len(d.get("bio", "")) < 30: raise Bad("Please write at least 30 characters about your experience.")
+    if not (d.get("bio") or "").strip(): raise Bad("Please write a few words about yourself.")
     u = make_user(d, "manager", headline=d.get("headline", "")[:100], bio=d.get("bio", "")[:1000],
                   experience_years=int(d.get("experienceYears") or 0), service_areas=d.get("serviceAreas", "")[:200],
                   skills=d.get("skills", []), property_types=d.get("propertyTypes", []), listed=bool(d.get("listed")))
