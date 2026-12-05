@@ -562,7 +562,7 @@
     },
   });
 
-  // ================================================== system admin
+  // ====================== SYSTEM ADMIN ===============
   H.adminhomepage = async () => {
     const d = await api("/admin/overview/"), s = d.stats;
     const cells = [["people", "Landlords", s.landlords], ["buildings", "Properties", s.properties], ["door-closed", "Units", s.units], ["person-badge", "Tenants", s.tenants], ["clipboard-check", "Managers", s.managers], ["shield-lock", "Admins", s.admins]];
