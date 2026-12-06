@@ -110,3 +110,8 @@ if EMAIL_HOST_USER and "EMAIL_BACKEND" not in os.environ:
 # ---- Makazi Care additions
 PASSWORD_RESET_TIMEOUT = 3600            # reset links expire after one hour
 PUBLIC_API_ORIGIN = os.getenv("PUBLIC_API_ORIGIN", "http://localhost:8000")   # must be HTTPS for live Daraja callbacks
+
+# ---- Safaricom Daraja (C2B PayBill)
+MPESA_ENV = os.getenv("MPESA_ENV", "sandbox")
+MPESA_CONSUMER_KEY = os.getenv("MPESA_CONSUMER_KEY", "")
+MPESA_CONSUMER_SECRET = os.getenv("MPESA_CONSUMER_SECRET", "")
