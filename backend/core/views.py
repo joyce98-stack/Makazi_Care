@@ -620,3 +620,20 @@ def marketplace(request):
         d["status"] = "yours" if request.user in p.managers.all() else ("managed" if p.managers.all() else "open")
         out.append(d)
     return Response(out)
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def api_overview(request):
+    return Response({
+        "name": "Makazi Care API",
+        "status": "online",
+        "endpoints": {
+            "login": "/api/auth/login/",
+            "register_landlord": "/api/auth/register/landlord/",
+            "register_manager": "/api/auth/register/manager/",
+            "properties": "/api/properties/",
+            "tenants": "/api/tenants/",
+        },
+    })

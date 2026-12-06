@@ -4489,7 +4489,7 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
 
 /* ---------- Payments list ---------- */
 #payList .receipt .r-amount { font-variant-numeric: tabular-nums; }
-#payList > p {                      /* "No payments for this period." */
+#payList > p {                /* "No payments for this period." */
   margin: 0;
   padding: 1.6rem 1rem;
   text-align: center;
@@ -4503,3 +4503,5 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
   .section-head { align-items: flex-start; }
   #payMonth { width: 100%; max-width: none !important; }
 }
+
+
