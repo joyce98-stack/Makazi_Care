@@ -244,7 +244,7 @@
     });
   };
 
-  // ===== landlord / manager dashboards
+  // ================================================== landlord / manager dashboards
   const DASH = async () => {
     const d = await api("/dashboard/"), p = d.property;
     return { d, p };
@@ -289,7 +289,7 @@
       <span class="task-text"><strong>${esc(i.t)}</strong><small>${esc(i.s)}</small></span><i class="bi bi-chevron-down task-chevron"></i></summary><div class="task-detail">${i.x.includes("<a") ? i.x.replace(/^([^<]*)/, (m) => esc(m)) : esc(i.x)}</div></details>`).join(""));
   };
 
-  // =========== apartments
+  // ================================================== apartments
   const aptCard = (p) => `<article class="apt"><div class="apt-photo">${p.photo ? `<img src="${esc(p.photo)}" alt="${esc(p.name)}">` : '<div class="apt-photo-placeholder"><i class="bi bi-buildings"></i></div>'}</div>
     <div class="apt-body"><h2 class="apt-name">${esc(p.name)}</h2><p class="apt-meta"><i class="bi bi-geo-alt"></i> ${esc(p.location)}<span class="sep">·</span>${p.units} ${p.category === "house" ? "houses" : "units"}<span class="sep">·</span>${p.occupied} occupied</p>
     <table class="types"><thead><tr><th>House type</th><th>Count</th><th>Price / month</th></tr></thead><tbody>${p.types.map((t) => `<tr><td class="type">${esc(t.type)}</td><td>${t.count}</td><td class="price">${money(t.price)}</td></tr>`).join("")}</tbody>
@@ -320,7 +320,7 @@
   };
 
 
-  // =========== managers: find apartments, see landlords and manager status
+  // ================================================== managers: find apartments, see landlords and manager status
   H.findapartments = async () => {
     const list = await api("/marketplace/"), box = $("#mktList"), q = $("#mktSearch"), st = $("#mktStatus");
     const badge = { yours: ["badge-active", "Managed by you"], managed: ["badge-approved", "Has a manager"], open: ["badge-pending", "Needs a manager"] };
@@ -337,7 +337,7 @@
     q.addEventListener("input", draw); st.addEventListener("change", draw); draw();
   };
 
-  // ======== tenants list + invite tenant
+  // ================================================== tenants list + invite tenant
   function modal(id, title, body) {
     document.body.insertAdjacentHTML("beforeend", `<div class="modal fade" id="${id}" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
       <div class="modal-header"><h2 class="modal-title">${title}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">${body}</div></div></div></div>`);
@@ -384,7 +384,7 @@
     });
   };
 
-  // =========== managers (landlord)
+  // ================================================== managers (landlord)
   H.propertymanagerlist = async () => {
     const [data, invs, dir] = await Promise.all([api("/managers/"), api("/invites/"), api("/manager-directory/")]);
     const tags = (a) => a.map((s) => `<span class="prop-tag">${esc(s)}</span>`).join("");
@@ -432,7 +432,7 @@
     onSubmit(f, async (v) => { await api("/manager/profile/", { method: "PUT", body: { ...v, skills: checked("managerSkill"), propertyTypes: checked("managerPropertyType"), listed: $("#profileListed").checked } }); notice(f, "Listing saved.", true); });
   };
 
-  // ========== requests: extensions, relocations, maintenance (staff)
+  // ================================================== requests: extensions, relocations, maintenance (staff)
   H.extensionrequests = async () => {
     const [list, tn] = await Promise.all([api("/extensions/"), api("/tenants/")]);
     const pend = list.filter((x) => x.status === "pending");
@@ -489,7 +489,25 @@
     });
   };
 
-  // =========== payments: setup + reports
+  // ================================================== payments: setup + reports
+  // Daraja helpers on the payment-setup page: register the URLs with Safaricom, and (sandbox only) simulate a payment.
+  function darajaTools(s) {
+    const box = $("#callbackUrls"); if (!box || !s.confirmationUrl) return;
+    const note = $$("p", box).find((p) => p.textContent.includes("Re-saving")); if (note) note.textContent = "Register these URLs once. They only change if you change your PayBill number.";
+    if (!$("#regUrls")) {
+      box.insertAdjacentHTML("beforeend", `<div class="mt-3"><button type="button" class="btn btn-sage" id="regUrls">Register URLs with Safaricom</button></div><p id="darajaMsg" class="small mt-2 mb-0" role="status"></p>
+        <div id="simBox" class="mt-4" hidden><h3 class="h6">Sandbox test</h3><p class="small mb-2">Simulate a tenant paying your PayBill.</p><div class="d-flex flex-wrap gap-2">
+        <input class="form-control" id="simRef" placeholder="Tenant account reference (e.g. MC1A2B3C)" style="max-width:17rem"><input class="form-control" id="simAmt" type="number" min="1" placeholder="Amount" style="max-width:9rem">
+        <button type="button" class="btn btn-outline-earth" id="simBtn">Simulate payment</button></div></div>`);
+      const say = (m, ok) => { const e = $("#darajaMsg"); e.textContent = m; e.className = "small mt-2 mb-0 " + (ok ? "text-success" : "text-danger"); };
+      const run = (btn, path, body, done) => btn.addEventListener("click", async () => { btn.disabled = true; try { say((await api(path, { method: "POST", body })).detail + (done || ""), true); } catch (x) { say(x.message, false); } finally { btn.disabled = false; } });
+      run($("#regUrls"), "/payment-settings/register-urls/");
+      $("#simBtn").addEventListener("click", () => { const b = $("#simBtn"); b.disabled = true; api("/payment-settings/simulate/", { method: "POST", body: { ref: $("#simRef").value, amount: $("#simAmt").value } }).then((r) => say(r.detail + " Check the tenant's receipts in a few seconds.", true)).catch((x) => say(x.message, false)).finally(() => (b.disabled = false)); });
+    }
+    $("#simBox").hidden = s.env !== "sandbox";
+    if (!s.daraja) $("#darajaMsg").textContent = "Daraja keys are not set yet (MPESA_CONSUMER_KEY / MPESA_CONSUMER_SECRET in backend/.env).";
+  }
+
   H.collections = async () => {
     const form = $("#collectionSettingsForm"), showUrls = (r) => {
       if (!r.confirmationUrl) return;
@@ -497,8 +515,8 @@
       $("#callbackWarning").hidden = r.confirmationUrl.startsWith("https://");
     };
     const s = await api("/payment-settings/");
-    form.shortCode.value = s.shortCode; form.bankName.value = s.bankName; form.bankAccountName.value = s.bankAccountName; form.bankAccountNumber.value = s.bankAccountNumber; showUrls(s);
-    onSubmit(form, async (v, f) => { const r = await api("/payment-settings/", { method: "PUT", body: v }); showUrls(r); notice(f, "Payment details saved.", true); });
+    form.shortCode.value = s.shortCode; form.bankName.value = s.bankName; form.bankAccountName.value = s.bankAccountName; form.bankAccountNumber.value = s.bankAccountNumber; showUrls(s); darajaTools(s);
+    onSubmit(form, async (v, f) => { const r = await api("/payment-settings/", { method: "PUT", body: v }); showUrls(r); darajaTools(r); notice(f, "Payment details saved.", true); });
     const cf = $("#chargeGenerationForm"), now = new Date();
     cf.month.value = now.getMonth() + 1; cf.year.value = now.getFullYear();
     onSubmit(cf, async (v, f) => { const r = await api("/charges/generate/", { method: "POST", body: v }); notice(f, `${r.created} rent charge(s) created.`, true); });
@@ -562,7 +580,7 @@
     },
   });
 
-  // ====================== SYSTEM ADMIN ===============
+  // ================================================== system admin
   H.adminhomepage = async () => {
     const d = await api("/admin/overview/"), s = d.stats;
     const cells = [["people", "Landlords", s.landlords], ["buildings", "Properties", s.properties], ["door-closed", "Units", s.units], ["person-badge", "Tenants", s.tenants], ["clipboard-check", "Managers", s.managers], ["shield-lock", "Admins", s.admins]];

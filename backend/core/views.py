@@ -18,6 +18,7 @@ from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from . import daraja
 from .models import *
 
 STAFF = ("landlord", "manager", "admin")
@@ -394,7 +395,7 @@ def admin_overview(request):
 
 # ------------------------------------------------------------------ payments
 def urls_for(ps):
-    base = f"{settings.PUBLIC_API_ORIGIN}/api/mpesa/c2b/{ps.callback_token}"
+    base = f"{settings.PUBLIC_API_ORIGIN}/api/pay/c2b/{ps.callback_token}"   # Daraja rejects URLs containing the word "mpesa"
     return {"confirmationUrl": base + "/confirmation/", "validationUrl": base + "/validation/"}
 
 
@@ -406,11 +407,14 @@ def payment_settings(request):
         d = request.data
         code = str(d.get("shortCode", "")).strip()
         if not (code.isdigit() and 5 <= len(code) <= 6): raise Bad("PayBill must be 5 or 6 digits.")
+        if code != ps.shortcode: ps.callback_token = new_token()     # a new PayBill number needs new private URLs
         ps.shortcode, ps.bank_name = code, d.get("bankName", "")[:80]
         ps.bank_account_name, ps.bank_account_number = d.get("bankAccountName", "")[:120], d.get("bankAccountNumber", "")[:40]
-        ps.callback_token = new_token(); ps.save()          # re-saving rotates the private token
+        ps.save()
     return Response({"shortCode": ps.shortcode, "bankName": ps.bank_name, "bankAccountName": ps.bank_account_name,
-                     "bankAccountNumber": ps.bank_account_number, **(urls_for(ps) if ps.shortcode else {})})
+                     "bankAccountNumber": ps.bank_account_number, "env": settings.MPESA_ENV,
+                     "daraja": bool(settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET),
+                     "https": settings.PUBLIC_API_ORIGIN.startswith("https://"), **(urls_for(ps) if ps.shortcode else {})})
 
 
 @api_view(["POST"])
@@ -441,8 +445,12 @@ def c2b_confirmation(request, token):
     ps = PaymentSettings.objects.filter(callback_token=token).first()
     if not ps: return Response({"detail": "Unknown callback"}, status=404)
     d = request.data
+    if ps.shortcode and str(d.get("BusinessShortCode", ps.shortcode)) != ps.shortcode:
+        return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
     trans = str(d.get("TransID", "")).strip()
     t = Tenant.objects.filter(payment_ref=str(d.get("BillRefNumber", "")).strip().upper(), unit__property__owner=ps.landlord).first()
+    if trans and not t:
+        logging.getLogger(__name__).warning("C2B payment %s has an unknown account reference %r", trans, d.get("BillRefNumber"))
     if trans and t and not Payment.objects.filter(receipt=trans).exists():
         left, first = Decimal(str(d.get("TransAmount", 0))), None
         with transaction.atomic():
@@ -622,18 +630,40 @@ def marketplace(request):
     return Response(out)
 
 
-@api_view(["GET"])
-@permission_classes([AllowAny])
-@authentication_classes([])
-def api_overview(request):
-    return Response({
-        "name": "Makazi Care API",
-        "status": "online",
-        "endpoints": {
-            "login": "/api/auth/login/",
-            "register_landlord": "/api/auth/register/landlord/",
-            "register_manager": "/api/auth/register/manager/",
-            "properties": "/api/properties/",
-            "tenants": "/api/tenants/",
-        },
-    })
+def own_settings(user):
+    need(user, "landlord")
+    ps = PaymentSettings.objects.filter(landlord=user).first()
+    if not ps or not ps.shortcode: raise Bad("Save your PayBill number first.")
+    return ps
+
+
+@api_view(["POST"])
+def register_c2b_urls(request):
+    """Register this landlord's confirmation/validation URLs with Safaricom (Daraja C2B Register URL)."""
+    ps = own_settings(request.user)
+    if not (settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET):
+        raise Bad("Daraja keys are missing. Add MPESA_CONSUMER_KEY and MPESA_CONSUMER_SECRET to backend/.env and restart the server.")
+    if not settings.PUBLIC_API_ORIGIN.startswith("https://"):
+        raise Bad("Daraja only accepts public HTTPS URLs. Set PUBLIC_API_ORIGIN to your ngrok/HTTPS address in backend/.env, restart, then save your payment details again.")
+    u = urls_for(ps)
+    try:
+        res = daraja.register_urls(ps.shortcode, u["confirmationUrl"], u["validationUrl"])
+    except daraja.DarajaError as e:
+        raise Bad(str(e))
+    return Response({"detail": res.get("ResponseDescription") or "URLs registered with Safaricom.", "raw": res})
+
+
+@api_view(["POST"])
+def simulate_payment(request):
+    """Sandbox only: simulate a tenant paying the PayBill so the whole flow can be tested without a phone."""
+    if settings.MPESA_ENV != "sandbox": raise Bad("Simulation is only available in the Daraja sandbox.")
+    ps = own_settings(request.user)
+    amount, ref = num(request.data.get("amount"), "amount"), (request.data.get("ref") or "").strip().upper()
+    if amount <= 0 or not ref: raise Bad("Enter an amount and the tenant's account reference.")
+    if not Tenant.objects.filter(payment_ref=ref, unit__property__owner=request.user).exists():
+        raise Bad("None of your tenants has that account reference.")
+    try:
+        res = daraja.simulate(ps.shortcode, amount, ref, "254708374149")
+    except daraja.DarajaError as e:
+        raise Bad(str(e))
+    return Response({"detail": res.get("ResponseDescription") or "Payment simulated. It should appear within a few seconds.", "raw": res})

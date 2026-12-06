@@ -77,6 +77,13 @@ MPESA = {k: os.getenv("MPESA_" + k.upper(), d) for k, d in {
     "env": "sandbox", "consumer_key": "", "consumer_secret": "",
     "shortcode": "174379", "passkey": "", "callback_url": ""}.items()}
 
+MPESA_ENV = MPESA["env"]
+MPESA_CONSUMER_KEY = MPESA["consumer_key"]
+MPESA_CONSUMER_SECRET = MPESA["consumer_secret"]
+MPESA_SHORTCODE = MPESA["shortcode"]
+MPESA_PASSKEY = MPESA["passkey"]
+MPESA_CALLBACK_URL = MPESA["callback_url"]
+
 ADMIN_CODE = os.getenv("ADMIN_CODE", "")
 # EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
 # EMAIL_HOST = os.getenv("EMAIL_HOST", "")
