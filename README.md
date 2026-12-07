@@ -1,11 +1,11 @@
 # Makazi Care
 
-Your designed pages (plain HTML + Bootstrap + CSS) wired to a Django + PostgreSQL API by one shared `frontend/app.js`.
+Your designed pages (plain HTML + Bootstrap + CSS) wired to a Django + MySQL API by one shared `frontend/app.js`.
 Your HTML and `style.css` are unchanged.
 
 ## 1. Database
 
-Create an empty PostgreSQL database named `makazi`.
+Create an empty MySQL database named `makazi` using `utf8mb4`.
 
 ## 2. Backend
 

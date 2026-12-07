@@ -14,7 +14,7 @@
   const HOME = { landlord: "landlordhomepage.html", manager: "propertymanager.html", tenant: "tenanthomepage.html", admin: "adminhomepage.html" };
   const page = (location.pathname.split("/").pop() || "landingpage.html").replace(".html", "");
   const ACCESS = {
-    adminhomepage: ["admin"], landlordhomepage: ["landlord"], collections: ["landlord"], paymentreport: ["landlord"], propertymanagerlist: ["landlord"],
+    adminhomepage: ["admin"], landlordhomepage: ["landlord"], collections: ["landlord"], subscription: ["landlord"], paymentreport: ["landlord"], propertymanagerlist: ["landlord"],
     apartments: ["landlord", "manager"], tenantslist: ["landlord", "manager"], extensionrequests: ["landlord", "manager"],
     propertymanager: ["manager"], pmpaymentreport: ["manager"], pmrequests: ["manager"], "manager-profile": ["manager"],
     findapartments: ["manager"], tenanthomepage: ["tenant"], tenantpaypage: ["tenant"], tenantreceipts: ["tenant"], extension: ["tenant"], relocation: ["tenant"], maintenance: ["tenant"],
@@ -56,7 +56,7 @@
 
   // ---------- page chrome: one consistent navbar per role, user name/avatar, log-out
   const MENU = {
-    landlord: [["landlordhomepage", "Dashboard"], ["tenantslist", "Tenants"], ["apartments", "Apartments"], ["propertymanagerlist", "Managers"], ["extensionrequests", "Extensions"], ["paymentreport", "Payment report"], ["collections", "Payment setup"]],
+    landlord: [["landlordhomepage", "Dashboard"], ["tenantslist", "Tenants"], ["apartments", "Apartments"], ["propertymanagerlist", "Managers"], ["extensionrequests", "Extensions"], ["paymentreport", "Payment report"], ["collections", "Payment setup"], ["subscription", "Subscription"]],
     manager: [["propertymanager", "Overview"], ["apartments", "My apartments"], ["findapartments", "Find apartments"], ["tenantslist", "Tenants"], ["pmrequests", "Requests"], ["pmpaymentreport", "Payments"], ["manager-profile", "My listing"]],
     tenant: [["tenanthomepage", "Home"], ["tenantpaypage", "Pay rent"], ["tenantreceipts", "Receipts"], ["maintenance", "Maintenance"], ["relocation", "Relocation"], ["extension", "Extension"]],
   };
@@ -580,18 +580,107 @@
     },
   });
 
+  // ================================================== landlord subscription
+  async function subscriptionBanner() {
+    try {
+      const s = await api("/subscription/");
+      if (!(s.status === "grace" || s.status === "expired" || s.days_left <= 5)) return;
+      const msg = { trial: `Your free trial ends in ${s.days_left} day${s.days_left === 1 ? "" : "s"}.`, active: `Your subscription ends in ${s.days_left} day${s.days_left === 1 ? "" : "s"}.`,
+        grace: `Your subscription has ended. You have ${s.days_left} day${s.days_left === 1 ? "" : "s"} left before adding properties and inviting people is blocked.`, expired: "Your subscription has expired. Renew to add properties, invite people and prepare rent charges." }[s.status];
+      const main = $("main"); if (!main) return;
+      main.insertAdjacentHTML("afterbegin", `<div class="container pt-3"><div class="alert alert-${s.status === "expired" ? "danger" : "warning"} d-flex flex-wrap justify-content-between align-items-center gap-2 mb-0" role="status"><span>${msg}</span><a class="btn btn-sm btn-sage" href="subscription.html">${s.status === "trial" ? "Subscribe" : "Renew"}</a></div></div>`);
+    } catch { /* the banner is optional */ }
+  }
+  H.subscription = async () => {
+    const LABEL = { trial: "Free trial", active: "Active", grace: "Grace period", expired: "Expired" };
+    let S;
+    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+    const draw = async () => {
+      S = await api("/subscription/");
+      $("#subStatus").textContent = LABEL[S.status];
+      $("#subLine").textContent = { trial: `Your free trial ends on ${fmt(S.until, true)} (${plural(S.days_left, "day")} left).`, active: `Active until ${fmt(S.until, true)} (${plural(S.days_left, "day")} left).`,
+        grace: `Your subscription ended. You have until ${fmt(S.until, true)} to renew.`, expired: "Your subscription has expired. Renew below to continue adding properties, inviting people and preparing rent charges." }[S.status];
+      $("#subUnits").textContent = `You have ${plural(S.current_units, "unit")}. ` + (S.status === "trial" ? "Units are unlimited during your trial." : `Your plan covers ${plural(S.covered_units, "unit")}.`);
+      $("#subPrice").textContent = `${money(S.rate)} per unit per month (minimum ${S.min_units} units). Your price: ${S.billed_units} units × ${money(S.rate)} = ${money(S.price)} per month. Rent paid by your tenants is always recorded, even if your subscription lapses.`;
+      const sel = $("#subMonths"); sel.innerHTML = ""; S.plans.forEach((p) => sel.add(new Option(`${plural(p.months, "month")} · ${money(p.amount)}`, p.months)));
+      $("#topupBox").hidden = !S.can_topup;
+      const chip = { paid: "status-paid", failed: "status-overdue" };
+      $("#subHistory").innerHTML = S.history.map((h) => `<tr><td>${fmt(h.created, true)}</td><td>${h.kind === "topup" ? "+" + plural(h.units, "unit") : plural(h.months, "month") + " · " + plural(h.units, "unit")}</td><td>${money(h.amount)}</td><td>${esc(h.receipt || "—")}</td>
+        <td><span class="status-chip ${chip[h.status] || ""}">${h.status === "failed" ? "Failed" : h.status === "paid" ? "Paid" : "Pending"}</span></td></tr>`).join("") || '<tr><td colspan="5" class="text-muted">No payments yet.</td></tr>';
+    };
+    await draw();
+    const sayTo = (id) => (t, ok) => { const m = $(id); m.textContent = t; m.className = "mt-3 mb-0 " + (ok ? "text-success" : "text-danger"); };
+    async function startPay(body, say) {
+      const r = await api("/subscription/pay/", { method: "POST", body });
+      say(r.detail, true);
+      for (let i = 0; i < 20; i++) {
+        await new Promise((ok) => setTimeout(ok, 4000));
+        const p = await api(`/subscription/payments/${r.id}/`);
+        if (p.status === "paid") { say("Payment received. Thank you!", true); return draw(); }
+        if (p.status === "failed") { say(p.failure || "The payment was not completed.", false); return draw(); }
+      }
+      say("Still waiting for confirmation. It will appear in your history when Safaricom confirms it.", true);
+    }
+    onSubmit($("#subPayForm"), (v) => startPay({ kind: "renewal", months: v.months, phone: v.phone }, sayTo("#subMsg")));
+    onSubmit($("#topupForm"), (v) => startPay({ kind: "topup", units: v.units, phone: v.phone }, sayTo("#topupMsg")));
+    $("#topupUnits").addEventListener("input", (e) => {
+      const n = +e.target.value;
+      $("#topupHint").textContent = n > 0 ? `About ${money(Math.max(1, Math.ceil(S.rate * n * S.days_left / 30)))} for the remaining ${plural(S.days_left, "day")} of this period.` : "";
+    });
+  };
+
   // ================================================== system admin
+  // Rent-due reminder for tenants (shown on every tenant page)
+  function rentBanner(h) {
+    if (!h.due_date || !(h.balance > 0)) return;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = Math.round((toDate(h.due_date) - today) / 864e5);
+    if (days > (h.reminder_days ?? 3)) return;
+    const msg = days < 0 ? `Your rent of ${money(h.balance)} was due on ${fmt(h.due_date, true)}. Please pay as soon as you can.`
+      : days === 0 ? `Your rent of ${money(h.balance)} is due today.` : `Your rent of ${money(h.balance)} is due in ${days} day${days === 1 ? "" : "s"} (${fmt(h.due_date, true)}).`;
+    const main = $("main"); if (!main) return;
+    main.insertAdjacentHTML("afterbegin", `<div class="container pt-3"><div class="alert alert-${days < 0 ? "danger" : "warning"} d-flex flex-wrap justify-content-between align-items-center gap-2 mb-0" role="status"><span>${esc(msg)}</span>${page === "tenantpaypage" ? "" : '<a class="btn btn-sm btn-sage" href="tenantpaypage.html">How to pay</a>'}</div></div>`);
+  }
+
   H.adminhomepage = async () => {
     const d = await api("/admin/overview/"), s = d.stats;
-    const cells = [["people", "Landlords", s.landlords], ["buildings", "Properties", s.properties], ["door-closed", "Units", s.units], ["person-badge", "Tenants", s.tenants], ["clipboard-check", "Managers", s.managers], ["shield-lock", "Admins", s.admins]];
+    const cells = [["people", "Landlords", s.landlords], ["buildings", "Properties", s.properties], ["door-closed", "Units", s.units], ["person-badge", "Tenants", s.tenants], ["clipboard-check", "Managers", s.managers], ["shield-lock", "Admins", s.admins],
+      ["patch-check", "Subscribed", s.subscribed], ["hourglass-split", "Due in 7 days", s.expiring_soon], ["x-octagon", "Expired", s.expired], ["cash-coin", "Subscription income", money(s.revenue)]];
     const stats = $("#adminStats"); stats.setAttribute("aria-busy", "false");
     stats.innerHTML = cells.map(([i, l, n]) => `<div class="admin-stat-cell"><span class="admin-stat-icon"><i class="bi bi-${i}"></i></span><div><b>${n}</b><span>${l}</span></div></div>`).join("");
-    const box = $("#adminLandlordRecords"), draw = (q = "") => {
+    const LABEL = { trial: "Free trial", active: "Subscribed", grace: "Grace period", expired: "Expired" }, DUE = { trial: "Trial ends", active: "Next payment due", grace: "Grace ends", expired: "Expired on" };
+    const BADGE = { trial: "active", active: "active", grace: "pending", expired: "denied" };
+    // search + subscription filter
+    const inp = $("#landlordSearchInput"), wrap = document.createElement("div");
+    wrap.className = "d-flex flex-wrap gap-2"; inp.before(wrap);
+    wrap.insertAdjacentHTML("beforeend", '<select class="form-select" id="subFilter" aria-label="Filter by subscription" style="max-width:14rem"><option value="">All subscriptions</option><option value="soon">Due within 7 days</option><option value="active">Subscribed</option><option value="trial">Free trial</option><option value="grace">Grace period</option><option value="expired">Expired</option></select>');
+    wrap.prepend(inp);
+    const box = $("#adminLandlordRecords"), draw = () => {
+      const q = inp.value.toLowerCase(), f = $("#subFilter").value;
+      const rows = d.landlords.filter((l) => (l.name + l.email + l.phone + l.properties.map((p) => p.name).join(" ")).toLowerCase().includes(q)
+        && (!f || (f === "soon" ? ["trial", "active", "grace"].includes(l.subscription.status) && l.subscription.days_left <= 7 : l.subscription.status === f)))
+        .sort((a, b) => new Date(a.subscription.until) - new Date(b.subscription.until));
       box.setAttribute("aria-busy", "false");
-      box.innerHTML = d.landlords.filter((l) => (l.name + l.email + l.properties.map((p) => p.name).join(" ")).toLowerCase().includes(q)).map((l) => `<article class="admin-landlord-card"><h3>${esc(l.name)}</h3><p class="text-muted small">${esc(l.email)}${l.phone ? " · " + esc(l.phone) : ""}</p>
-        <ul class="admin-property-list">${l.properties.map((p) => `<li><b>${esc(p.name)}</b><br><span class="small text-muted">${esc(p.location)} · ${p.occupied}/${p.units} occupied</span></li>`).join("") || '<li class="text-muted">No properties yet</li>'}</ul></article>`).join("") || '<p class="text-muted">No landlords found.</p>';
+      box.innerHTML = rows.map((l) => { const s = l.subscription, lp = s.last_payment; return `<article class="admin-landlord-card">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2"><div><h3>${esc(l.name)}</h3><p class="text-muted small mb-0">${esc(l.email)}${l.phone ? " · " + esc(l.phone) : ""} · Joined ${fmt(l.joined, true)}</p></div>
+        <span class="status-badge badge-${BADGE[s.status]}">${LABEL[s.status]}</span></div>
+        <dl class="row small mt-3 mb-3 gx-3 gy-1"><dt class="col-6 col-md-3">${DUE[s.status]}</dt><dd class="col-6 col-md-3">${fmt(s.until, true)}${s.status === "expired" ? "" : ` (${s.days_left} day${s.days_left === 1 ? "" : "s"})`}</dd>
+        <dt class="col-6 col-md-3">Plan covers</dt><dd class="col-6 col-md-3">${s.status === "trial" ? "Unlimited (trial)" : s.covered_units + " units"}</dd>
+        <dt class="col-6 col-md-3">Monthly price</dt><dd class="col-6 col-md-3">${money(s.monthly)}</dd>
+        <dt class="col-6 col-md-3">Last payment</dt><dd class="col-6 col-md-3">${lp ? `${money(lp.amount)} on ${fmt(lp.date, true)}` : "None yet"}</dd>
+        <dt class="col-6 col-md-3">Properties · units · tenants</dt><dd class="col-6 col-md-3">${l.properties.length} · ${l.units} · ${l.tenants}</dd></dl>
+        <ul class="admin-property-list">${l.properties.map((p) => `<li><b>${esc(p.name)}</b><br><span class="small text-muted">${esc(p.location)} · ${p.occupied}/${p.units} occupied</span></li>`).join("") || '<li class="text-muted">No properties yet</li>'}</ul></article>`; }).join("") || '<p class="text-muted">No landlords match.</p>';
     };
-    draw(); $("#landlordSearchInput").addEventListener("input", (e) => draw(e.target.value.toLowerCase()));
+    draw(); inp.addEventListener("input", draw); $("#subFilter").addEventListener("change", draw);
+    // send the "rent due soon" emails right now
+    const addBtn = $('a[href="#registerAdmin"].btn');
+    if (addBtn) {
+      addBtn.insertAdjacentHTML("afterend", '<button type="button" class="btn btn-outline-earth btn-sm ms-2" id="sendReminders"><i class="bi bi-bell me-1" aria-hidden="true"></i>Send rent reminders now</button>');
+      $("#sendReminders").addEventListener("click", async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { const r = await api("/admin/send-reminders/", { method: "POST" }); b.textContent = `Sent ${r.sent}${r.failed ? ", failed " + r.failed : ""}`; } catch (x) { b.textContent = x.message; } finally { b.disabled = false; }
+      });
+    }
     onSubmit($("#adminRegisterForm"), async (v, f) => { await api("/admin/admins/", { method: "POST", body: { ...v, passwordConfirm: v.password } }); f.reset(); notice(f, "Administrator created.", true); });
   };
 
@@ -603,7 +692,8 @@
       if (!roles.includes(u.role)) { location.href = HOME[u.role]; return; }
     }
     chrome();
-    if (roles && u.role === "tenant") { try { personalise(await api("/tenant/home/"), u); } catch (e) { console.error(e); } }
+    if (roles && u.role === "landlord" && page !== "subscription") subscriptionBanner();
+    if (roles && u.role === "tenant") { try { const h = await api("/tenant/home/"); personalise(h, u); rentBanner(h); } catch (e) { console.error(e); } }
     try { if (H[page]) await H[page](); }
     catch (e) { console.error(e); const m = $("main") || document.body; const n = document.createElement("div"); n.className = "alert alert-danger container mt-3"; n.textContent = e.message; m.prepend(n); }
   });

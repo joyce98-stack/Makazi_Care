@@ -2,14 +2,14 @@ from rest_framework import serializers
 from .models import (User, Property, Unit, Tenant, Payment, MaintenanceRequest,
                      ExtensionRequest, RelocationRequest)
 
-tname = lambda t: t.user.get_full_name() or t.user.username
+tname = lambda t: t.user.name
 uname = lambda t: str(t.unit) if t.unit else ""
 
 
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ["id", "username", "first_name", "last_name", "email", "phone", "role"]
+        fields = ["id", "name", "email", "phone", "role"]
 
 
 class UnitSerializer(serializers.ModelSerializer):
@@ -24,7 +24,7 @@ class PropertySerializer(serializers.ModelSerializer):
     units = UnitSerializer(many=True, read_only=True)
     managers_info = serializers.SerializerMethodField()
     def get_managers_info(self, o):
-        return [{"id": m.id, "name": m.get_full_name() or m.username, "username": m.username} for m in o.managers.all()]
+        return [{"id": m.id, "name": m.name, "email": m.email} for m in o.managers.all()]
     class Meta:
         model = Property
         fields = ["id", "name", "location", "owner", "units", "managers_info"]
@@ -58,7 +58,7 @@ class PaymentSerializer(TInfo):
     class Meta:
         model = Payment
         fields = "__all__"
-        read_only_fields = ["tenant", "checkout_request_id", "mpesa_receipt", "status"]
+        read_only_fields = ["tenant", "receipt", "paid_at"]
 
 
 class MaintenanceSerializer(TInfo):
@@ -76,8 +76,6 @@ class ExtensionSerializer(TInfo):
 
 
 class RelocationSerializer(TInfo):
-    new_unit_name = serializers.SerializerMethodField()
-    def get_new_unit_name(self, o): return str(o.new_unit) if o.new_unit else ""
     class Meta:
         model = RelocationRequest
         fields = "__all__"
