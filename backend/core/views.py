@@ -1,5 +1,7 @@
 import calendar
 import logging
+import math
+import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -8,7 +10,7 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Q, Sum
 from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -18,7 +20,7 @@ from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from . import daraja
+from . import daraja, reminders
 from .models import *
 
 STAFF = ("landlord", "manager", "admin")
@@ -26,6 +28,10 @@ STAFF = ("landlord", "manager", "admin")
 
 class Bad(APIException):
     status_code = 400
+
+
+class Expired(APIException):
+    status_code = 402
 
 
 def need(u, *roles):
@@ -188,10 +194,12 @@ def properties(request):
     u = request.user
     if request.method == "POST":
         need(u, "landlord")
+        ensure_active(u)
         d = request.data
         if not (d.get("name") or "").strip() or not (d.get("location") or "").strip(): raise Bad("Name and location are required.")
         types = [t for t in d.get("types", []) if t.get("type")]
         if not types: raise Bad("Add at least one house type.")
+        check_capacity(u, sum(int(t.get("count") or 0) for t in types))
         with transaction.atomic():
             p = Property.objects.create(owner=u, name=d["name"].strip(), location=d["location"].strip(),
                                         category=d.get("category", "apartment"), photo=(d.get("photo") or "")[:2_000_000])
@@ -237,7 +245,7 @@ def tenant_home(request):
     ps = settings_for(unit.property.owner) if unit else None
     mgr = unit.property.managers.first() if unit else None
     return Response({
-        "name": request.user.name, "ref": t.payment_ref if t else "",
+        "name": request.user.name, "reminder_days": int(cfg("REMINDER_DAYS", 3)), "ref": t.payment_ref if t else "",
         "property": unit.property.name if unit else "", "location": unit.property.location if unit else "",
         "photo": unit.property.photo if unit else "", "unit": unit.name if unit else "", "house_type": unit.house_type if unit else "",
         "move_in": t.move_in.isoformat() if t else "", "rent": float(unit.rent) if unit else 0,
@@ -298,10 +306,12 @@ def invites(request):
     if d.get("role") == "tenant":
         unit = Unit.objects.filter(pk=d.get("unit"), property__in=props_for(u)).first()
         if not unit: raise Bad("Choose a unit.")
+        ensure_active(unit.property.owner)
         if unit.tenants.exists(): raise Bad("That unit is already occupied.")
         inv = Invite.objects.create(role="tenant", unit=unit, **base)
     elif d.get("role") == "manager":
         need(u, "landlord")
+        ensure_active(u)
         ps = list(Property.objects.filter(owner=u, pk__in=d.get("properties", [])))
         if not ps: raise Bad("Assign at least one property.")
         inv = Invite.objects.create(role="manager", scope=d.get("scope", "full"), **base)
@@ -385,12 +395,28 @@ def manager_profile(request):
 def admin_overview(request):
     need(request.user, "admin")
     out = []
-    for l in User.objects.filter(role="landlord"):
-        ps = Property.objects.filter(owner=l).prefetch_related("units__tenants")
-        out.append({"id": l.id, "name": l.name, "email": l.email, "phone": l.phone, "properties": [prop_dict(p) for p in ps]})
+    for l in User.objects.filter(role="landlord").order_by("-date_joined"):
+        plist = [prop_dict(p) for p in Property.objects.filter(owner=l).prefetch_related("units__tenants", "managers")]
+        info, sub = sub_info(l), l.subscription
+        last = l.subscription_payments.filter(status="paid").first()
+        out.append({"id": l.id, "name": l.name, "email": l.email, "phone": l.phone, "joined": l.date_joined.isoformat(), "properties": plist,
+                    "units": sum(p["units"] for p in plist), "tenants": Tenant.objects.filter(unit__property__owner=l).count(),
+                    "subscription": {**info, "covered_units": sub.covered_units, "monthly": float(rate() * billed_units(l)),
+                                     "last_payment": {"date": last.created.isoformat(), "amount": float(last.amount), "receipt": last.receipt} if last else None}})
+    st = [l["subscription"]["status"] for l in out]
+    soon = sum(1 for l in out if l["subscription"]["status"] in ("trial", "active", "grace") and l["subscription"]["days_left"] <= 7)
+    revenue = SubscriptionPayment.objects.filter(status="paid").aggregate(t=Sum("amount"))["t"] or 0
     return Response({"stats": {"landlords": len(out), "properties": Property.objects.count(), "units": Unit.objects.count(),
                                "tenants": Tenant.objects.count(), "managers": User.objects.filter(role="manager").count(),
-                               "admins": User.objects.filter(role="admin").count()}, "landlords": out})
+                               "admins": User.objects.filter(role="admin").count(), "subscribed": st.count("active"), "trial": st.count("trial"),
+                               "expired": st.count("expired"), "expiring_soon": soon, "revenue": float(revenue)}, "landlords": out})
+
+
+@api_view(["POST"])
+def admin_send_reminders(request):
+    """Send the "rent due soon" emails now (the same job the daily command runs)."""
+    need(request.user, "admin")
+    return Response(reminders.send_due_reminders())
 
 
 # ------------------------------------------------------------------ payments
@@ -420,6 +446,7 @@ def payment_settings(request):
 @api_view(["POST"])
 def generate_charges(request):
     need(request.user, "landlord")
+    ensure_active(request.user)
     d = request.data
     month, year, due = int(d.get("month", 0)), int(d.get("year", 0)), day(d.get("dueDate"), "due date")
     if not 1 <= month <= 12: raise Bad("Month must be 1-12.")
@@ -561,7 +588,7 @@ def extension_decide(request, pk):
     r = decide(request, ExtensionRequest, pk, ("approved", "denied"))
     r.status = request.data["status"]; r.save()
     if r.status == "approved" and r.charge:
-        r.charge.due_date = r.new_due_date; r.charge.save()
+        r.charge.due_date = r.new_due_date; r.charge.reminded_at = None; r.charge.save()
     return Response({"detail": "Updated."})
 
 
@@ -667,3 +694,141 @@ def simulate_payment(request):
     except daraja.DarajaError as e:
         raise Bad(str(e))
     return Response({"detail": res.get("ResponseDescription") or "Payment simulated. It should appear within a few seconds.", "raw": res})
+
+
+# ------------------------------------------------------------------ landlord subscription
+def cfg(name, default):
+    return getattr(settings, name, default)
+
+
+PLAN_MONTHS = (1, 3, 6, 12)
+
+
+def sub_info(landlord):
+    """trial -> active -> grace -> expired. Tenants' rent payments are always recorded whatever this says."""
+    now = timezone.now()
+    sub, _ = Subscription.objects.get_or_create(landlord=landlord, defaults={"trial_ends": now + timedelta(days=int(cfg("TRIAL_DAYS", 14)))})
+    ended, grace = sub.paid_until or sub.trial_ends, timedelta(days=int(cfg("GRACE_DAYS", 3)))
+    if sub.paid_until and sub.paid_until > now: status, until = "active", sub.paid_until
+    elif not sub.paid_until and sub.trial_ends > now: status, until = "trial", sub.trial_ends
+    elif now <= ended + grace: status, until = "grace", ended + grace
+    else: status, until = "expired", ended
+    return {"status": status, "until": until.isoformat(), "days_left": max(0, math.ceil((until - now).total_seconds() / 86400))}
+
+
+def ensure_active(landlord):
+    if sub_info(landlord)["status"] == "expired":
+        raise Expired("Your subscription has expired. Renew it on the Subscription page to continue.")
+
+
+def msisdn(raw):
+    d = re.sub(r"\D", "", raw or "")
+    if len(d) == 10 and d.startswith("0"): d = "254" + d[1:]
+    elif len(d) == 9 and d[0] in "71": d = "254" + d
+    if not (len(d) == 12 and d.startswith("254")): raise Bad("Enter a valid Safaricom number, for example 0712345678.")
+    return d
+
+
+def callback_secret():
+    import hashlib
+    return hashlib.sha256(("sub:" + settings.SECRET_KEY).encode()).hexdigest()[:24]
+
+
+def rate():
+    return Decimal(str(cfg("PRICE_PER_UNIT", 50)))          # KES per unit per month
+
+
+def unit_count(landlord):
+    return Unit.objects.filter(property__owner=landlord).count()
+
+
+def billed_units(landlord):
+    return max(unit_count(landlord), int(cfg("MIN_UNITS", 20)))
+
+
+def check_capacity(landlord, adding):
+    """While subscribed, a landlord can only hold as many units as the plan covers (the trial is unlimited)."""
+    if sub_info(landlord)["status"] in ("active", "grace"):
+        covered, total = landlord.subscription.covered_units, unit_count(landlord) + adding
+        if total > covered:
+            raise Bad(f"Your plan covers {covered} units and this would make {total}. Add units (or renew) on the Subscription page first.")
+
+
+@api_view(["GET"])
+def subscription(request):
+    need(request.user, "landlord")
+    u = request.user
+    info, units = sub_info(u), billed_units(u)
+    monthly = rate() * units
+    hist = [{"id": x.id, "kind": x.kind, "months": x.months, "units": x.units, "amount": float(x.amount), "status": x.status, "receipt": x.receipt,
+             "failure": x.failure, "created": x.created.isoformat()} for x in u.subscription_payments.all()[:12]]
+    return Response({**info, "rate": float(rate()), "min_units": int(cfg("MIN_UNITS", 20)), "current_units": unit_count(u), "covered_units": u.subscription.covered_units,
+                     "billed_units": units, "price": float(monthly), "can_topup": info["status"] == "active", "trial_days": int(cfg("TRIAL_DAYS", 14)),
+                     "plans": [{"months": m, "amount": float(monthly * m)} for m in PLAN_MONTHS], "history": hist})
+
+
+@api_view(["POST"])
+def subscription_pay(request):
+    need(request.user, "landlord")
+    u, d = request.user, request.data
+    phone = msisdn(d.get("phone"))
+    if not (settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET and cfg("MPESA_SHORTCODE", "") and cfg("MPESA_PASSKEY", "")):
+        raise Bad("Online payment is not configured yet. The platform owner must add the Daraja keys, shortcode and passkey to backend/.env.")
+    if not settings.PUBLIC_API_ORIGIN.startswith("https://"):
+        raise Bad("Safaricom needs a public HTTPS address to confirm payments. Set PUBLIC_API_ORIGIN in backend/.env.")
+    if d.get("kind") == "topup":          # more units for the rest of the current period, charged pro rata
+        info = sub_info(u)
+        if info["status"] != "active": raise Bad("Adding units is only possible while your subscription is active. Renew instead.")
+        extra = int(d.get("units") or 0)
+        if not 1 <= extra <= 1000: raise Bad("Enter how many extra units you need (1 to 1000).")
+        kind, months, units, desc = "topup", 0, extra, "Top-up"
+        amount = Decimal(max(1, math.ceil(rate() * extra * info["days_left"] / 30)))
+    else:
+        months = int(d.get("months") or 0)
+        if months not in PLAN_MONTHS: raise Bad("Choose a valid period.")
+        kind, units, desc = "renewal", billed_units(u), "Subscription"
+        amount = rate() * units * months
+    pay = SubscriptionPayment.objects.create(landlord=u, kind=kind, months=months, units=units, amount=amount, phone=phone)
+    try:
+        res = daraja.stk_push(phone, pay.amount, f"SUB{u.id}", desc, f"{settings.PUBLIC_API_ORIGIN}/api/pay/subscription/{callback_secret()}/")
+    except daraja.DarajaError as e:
+        pay.status, pay.failure = "failed", str(e)[:120]; pay.save()
+        raise Bad(str(e))
+    pay.checkout_request_id = res.get("CheckoutRequestID", ""); pay.save()
+    if not pay.checkout_request_id:
+        pay.status, pay.failure = "failed", str(res.get("errorMessage") or res.get("ResponseDescription") or "Safaricom did not accept the request")[:120]; pay.save()
+        raise Bad(pay.failure)
+    return Response({"id": pay.id, "detail": "Check your phone and enter your M-Pesa PIN to confirm."}, status=201)
+
+
+@api_view(["GET"])
+def subscription_payment(request, pk):
+    need(request.user, "landlord")
+    pay = SubscriptionPayment.objects.filter(pk=pk, landlord=request.user).first()
+    if not pay: raise Bad("Payment not found.")
+    return Response({"status": pay.status, "failure": pay.failure, "receipt": pay.receipt})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def subscription_callback(request, secret):
+    """Safaricom reports the result of the subscription prompt here."""
+    if secret != callback_secret(): return Response({"detail": "Not found"}, status=404)
+    cb = (request.data.get("Body") or {}).get("stkCallback") or {}
+    pay = SubscriptionPayment.objects.filter(checkout_request_id=cb.get("CheckoutRequestID") or "-").first()
+    if pay and pay.status == "pending":
+        if cb.get("ResultCode") == 0:
+            items = {i.get("Name"): i.get("Value") for i in (cb.get("CallbackMetadata") or {}).get("Item", [])}
+            with transaction.atomic():
+                pay.status, pay.receipt = "paid", str(items.get("MpesaReceiptNumber", ""))[:30]; pay.save()
+                sub = Subscription.objects.select_for_update().get(landlord=pay.landlord)
+                if pay.kind == "topup":
+                    sub.covered_units += pay.units
+                else:
+                    sub.paid_until = max(timezone.now(), sub.paid_until or sub.trial_ends) + timedelta(days=30 * pay.months)
+                    sub.covered_units = pay.units
+                sub.save()
+        else:
+            pay.status, pay.failure = "failed", str(cb.get("ResultDesc", ""))[:120]; pay.save()
+    return Response({"ResultCode": 0, "ResultDesc": "Accepted"})

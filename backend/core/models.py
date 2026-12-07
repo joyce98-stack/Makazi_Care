@@ -116,6 +116,7 @@ class RentCharge(models.Model):
     due_date = models.DateField()
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     paid = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0"))
+    reminded_at = models.DateTimeField(null=True, blank=True)     # set when the "rent due soon" email has gone out
 
     class Meta:
         unique_together = ("tenant", "month", "year")
@@ -186,3 +187,28 @@ class MaintenanceRequest(models.Model):
     class Meta: ordering = ["-created"]
     @property
     def code(self): return f"M-{2000 + self.pk}"
+
+
+class Subscription(models.Model):
+    """A landlord's access to the platform: a free trial first, then paid periods."""
+    landlord = models.OneToOneField(User, on_delete=models.CASCADE, related_name="subscription")
+    trial_ends = models.DateTimeField()
+    paid_until = models.DateTimeField(null=True, blank=True)
+    covered_units = models.PositiveIntegerField(default=0)       # how many units the paid plan covers
+
+
+class SubscriptionPayment(models.Model):
+    STATUS = [("pending", "Pending"), ("paid", "Paid"), ("failed", "Failed")]
+    landlord = models.ForeignKey(User, on_delete=models.CASCADE, related_name="subscription_payments")
+    kind = models.CharField(max_length=8, default="renewal")      # "renewal" or "topup"
+    months = models.PositiveSmallIntegerField()                    # 0 for a top-up
+    units = models.PositiveIntegerField(default=0)                 # units billed (renewal) or added (top-up)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    phone = models.CharField(max_length=15)
+    checkout_request_id = models.CharField(max_length=80, blank=True, db_index=True)
+    receipt = models.CharField(max_length=30, blank=True)
+    status = models.CharField(max_length=8, choices=STATUS, default="pending")
+    failure = models.CharField(max_length=120, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta: ordering = ["-created"]
