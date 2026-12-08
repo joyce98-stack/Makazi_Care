@@ -153,7 +153,13 @@ def forgot(request):
     u = User.objects.filter(email__iexact=(request.data.get("email") or "").strip()).first()
     if u:
         link = f"{settings.FRONTEND_URL}/password-reset.html?uid={urlsafe_base64_encode(force_bytes(u.pk))}&token={default_token_generator.make_token(u)}"
-        send_mail("Reset your Makazi Care password", f"Hello {u.name},\n\nReset your password (link valid for one hour, single use):\n{link}", None, [u.email])
+        subject, body = "Reset your Makazi Care password", f"Hello {u.name},\n\nReset your password (link valid for one hour, single use):\n{link}"
+        if real_email():
+            ok, reason = try_send(subject, body, u.email)
+            if not ok:
+                raise Bad("We could not send the reset email right now. Please try again later, or ask your landlord or administrator to help.")
+        else:
+            send_mail(subject, body, None, [u.email])      # no real email set up: the link prints in the Django terminal
     return Response({"detail": "If the account exists, a reset link has been sent."})
 
 
@@ -857,6 +863,29 @@ def real_email():
     return "smtp" in settings.EMAIL_BACKEND.lower()
 
 
+def try_send(subject, body, to):
+    """Send one email through the configured server. Returns (True, "") or (False, plain-English reason)."""
+    log = logging.getLogger(__name__)
+    try:
+        send_mail(subject, body, None, [to])
+        return True, ""
+    except smtplib.SMTPAuthenticationError:
+        log.exception("Email to %s failed", to)
+        return False, "Gmail rejected the sign-in: check EMAIL_HOST_USER and EMAIL_HOST_PASSWORD in backend/.env (it must be a Gmail app password)"
+    except smtplib.SMTPSenderRefused:
+        log.exception("Email to %s failed", to)
+        return False, "the sender address was rejected: EMAIL_HOST_USER must be the same Gmail account the app password belongs to"
+    except smtplib.SMTPRecipientsRefused:
+        log.exception("Email to %s failed", to)
+        return False, "the email provider rejected the recipient's address"
+    except (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected, TimeoutError, ConnectionError, socket.gaierror, socket.timeout):
+        log.exception("Email to %s failed", to)
+        return False, "the server could not reach the email provider: check the internet connection and that port 587 is not blocked"
+    except Exception as e:
+        log.exception("Email to %s failed", to)
+        return False, f"the email server refused the message ({type(e).__name__}); see the Django terminal for details"
+
+
 def deliver(user, pw, inviter, where, welcome=""):
     """Email the login details. If email is not working, hand the details back so they can be shared by hand."""
     role = {"tenant": "a tenant", "manager": "a property manager"}.get(user.role, "a user")
@@ -869,23 +898,7 @@ def deliver(user, pw, inviter, where, welcome=""):
     if not real_email():
         reason = "email is not set up on the server yet"
     else:
-        try:
-            send_mail("Your Makazi Care login details", body, None, [user.email]); emailed = True
-        except smtplib.SMTPAuthenticationError:
-            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
-            reason = "Gmail rejected the sign-in: check EMAIL_HOST_USER and EMAIL_HOST_PASSWORD in backend/.env (it must be a Gmail app password)"
-        except smtplib.SMTPSenderRefused:
-            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
-            reason = "the sender address was rejected: EMAIL_HOST_USER must be the same Gmail account the app password belongs to"
-        except smtplib.SMTPRecipientsRefused:
-            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
-            reason = "the email provider rejected the recipient's address"
-        except (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected, TimeoutError, ConnectionError, socket.gaierror, socket.timeout):
-            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
-            reason = "the server could not reach the email provider: check the internet connection and that port 587 is not blocked"
-        except Exception as e:
-            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
-            reason = f"the email server refused the message ({type(e).__name__}); see the Django terminal for details"
+        emailed, reason = try_send("Your Makazi Care login details", body, user.email)
     return {"emailed": emailed, "reason": reason, "email": user.email, "login": login, "temp_password": None if emailed else pw}
 
 

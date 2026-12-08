@@ -32,7 +32,7 @@
     catch { throw new Error("Cannot reach the server. Is the Django backend running on port 8000?"); }
     const data = await res.json().catch(() => ({}));
     if (res.status === 401 && ACCESS[page]) logout();
-    if (!res.ok) throw new Error(data.detail || (typeof data === "object" ? Object.values(data).flat().join(" ") : "Request failed"));
+    if (!res.ok) throw new Error(data.detail || (typeof data === "object" ? Object.values(data).flat().join(" ") : "") || `The server returned an error (${res.status}). Please try again, or check the Django terminal for details.`);
     return data;
   }
   function notice(host, msg, ok) {
