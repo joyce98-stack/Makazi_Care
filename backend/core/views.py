@@ -2,6 +2,8 @@ import calendar
 import logging
 import math
 import re
+import smtplib
+import socket
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -869,9 +871,21 @@ def deliver(user, pw, inviter, where, welcome=""):
     else:
         try:
             send_mail("Your Makazi Care login details", body, None, [user.email]); emailed = True
-        except Exception:
+        except smtplib.SMTPAuthenticationError:
             logging.getLogger(__name__).exception("Login email failed for %s", user.email)
-            reason = "the email server refused the message"
+            reason = "Gmail rejected the sign-in: check EMAIL_HOST_USER and EMAIL_HOST_PASSWORD in backend/.env (it must be a Gmail app password)"
+        except smtplib.SMTPSenderRefused:
+            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
+            reason = "the sender address was rejected: EMAIL_HOST_USER must be the same Gmail account the app password belongs to"
+        except smtplib.SMTPRecipientsRefused:
+            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
+            reason = "the email provider rejected the recipient's address"
+        except (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected, TimeoutError, ConnectionError, socket.gaierror, socket.timeout):
+            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
+            reason = "the server could not reach the email provider: check the internet connection and that port 587 is not blocked"
+        except Exception as e:
+            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
+            reason = f"the email server refused the message ({type(e).__name__}); see the Django terminal for details"
     return {"emailed": emailed, "reason": reason, "email": user.email, "login": login, "temp_password": None if emailed else pw}
 
 

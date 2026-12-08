@@ -4445,7 +4445,7 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
 
 
 
-/* >>>>> TENANT PAY PAGE */
+/* ============ TENANT PAY PAGE =================*/
 /* tenantpaypage.css - extra styles for the tenant "Pay rent" page.
    Load it AFTER style.css. The balance card (.latest), bank row (.help), heading row (.section-head)
    and payment list (.receipts) already come from style.css; this file only adds the page-specific details. */
