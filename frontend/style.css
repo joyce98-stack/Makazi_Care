@@ -4505,3 +4505,75 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
 }
 
 /* SUBSCRIPTION STYLING */
+/* subscription.css - extra styles for the landlord "Subscription" page.
+   Load it AFTER style.css. The panels (.collection-panel, .collection-panel-head/-body, .collection-hint)
+   and the status chips (.status-chip) already come from style.css; this file adds the page-specific details. */
+
+/* ---------- Plan status ---------- */
+#subStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--sage-100, #E3EADF);
+  color: var(--sage-800, #3A4A38);
+}
+#subStatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+#subStatus[data-state="active"]  { background: var(--sage-600, #5A7053); color: #fff; }
+#subStatus[data-state="trial"]   { background: var(--sage-100, #E3EADF); color: var(--sage-800, #3A4A38); }
+#subStatus[data-state="grace"]   { background: var(--brown-100, #EEE5D5); color: var(--brown-700, #5F4630); }
+#subStatus[data-state="expired"] { background: #F6E1DC; color: #8F3B2E; }
+
+#subLine { font: 600 1.25rem/1.4 "Fraunces", Georgia, serif; color: var(--ink, #2F2720) !important; margin-bottom: 0.5rem; }
+#subUnits { color: var(--sage-800, #3A4A38) !important; }
+#subPrice { line-height: 1.6; }
+
+/* ---------- Forms ---------- */
+#subPayForm .form-control, #subPayForm .form-select,
+#topupForm .form-control {
+  border-radius: 12px;
+  border-color: var(--line, #E7DFCD);
+  background-color: #fff;
+  padding-block: 0.65rem;
+}
+#subPayForm .form-control:focus, #subPayForm .form-select:focus,
+#topupForm .form-control:focus {
+  border-color: var(--sage-600, #5A7053);
+  box-shadow: 0 0 0 0.2rem rgba(90, 112, 83, 0.18);
+}
+#subPayForm .btn, #topupForm .btn { justify-self: start; min-width: 11rem; padding: 0.65rem 1.4rem; }
+#topupHint { min-height: 1.3rem; color: var(--sage-800, #3A4A38); font-weight: 600; }
+
+/* "Need more units?" card gets a sage accent so it reads as an upgrade, not a second payment */
+#topupBox { border-left: 4px solid var(--sage-600, #5A7053); }
+
+/* payment progress messages */
+#subMsg, #topupMsg { font-size: 0.92rem; font-weight: 500; line-height: 1.5; }
+.js-notice { border-radius: 12px; }
+
+/* ---------- Payment history ---------- */
+#subHistory td { white-space: nowrap; font-variant-numeric: tabular-nums; vertical-align: middle; }
+#subHistory td:nth-child(2) { white-space: normal; }
+#subHistory .status-chip { font-size: 0.72rem; font-weight: 700; padding: 0.22rem 0.65rem; border-radius: 999px; background: var(--brown-100, #EEE5D5); color: var(--brown-700, #5F4630); }
+#subHistory .status-chip.status-paid { background: var(--sage-100, #E3EADF); color: var(--sage-800, #3A4A38); }
+#subHistory .status-chip.status-overdue { background: #F6E1DC; color: #8F3B2E; }
+.collection-panel .table thead th {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted, #6E6355);
+  border-bottom-color: var(--line, #E7DFCD);
+}
+
+/* ---------- Small screens ---------- */
+@media (max-width: 575.98px) {
+  #subLine { font-size: 1.1rem; }
+  #subPayForm .btn, #topupForm .btn { width: 100%; justify-self: stretch; }
+  #subHistory td, .collection-panel .table thead th { font-size: 0.82rem; }
+}
+

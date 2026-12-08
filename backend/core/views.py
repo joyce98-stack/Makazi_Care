@@ -306,7 +306,11 @@ def invites(request):
     if d.get("role") == "tenant":
         unit = Unit.objects.filter(pk=d.get("unit"), property__in=props_for(u)).first()
         if not unit: raise Bad("Choose a unit.")
-        ensure_active(unit.property.owner)
+        try:
+            ensure_active(unit.property.owner)
+        except Expired:
+            if u.role == "landlord": raise
+            raise Bad("The landlord's subscription has expired, so new tenants cannot be added right now. Please let the landlord know.")
         if unit.tenants.exists(): raise Bad("That unit is already occupied.")
         inv = Invite.objects.create(role="tenant", unit=unit, **base)
     elif d.get("role") == "manager":

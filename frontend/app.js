@@ -63,6 +63,7 @@
   function chrome() {
     const u = user(); if (!u) return;
     $$(".avatar, .manager-avatar").forEach((a) => { a.textContent = initials(u.name); const n = a.nextElementSibling; if (n) n.textContent = u.name; });
+    document.body.dataset.role = u.role;
     const collapse = $(".navbar-collapse"), menu = MENU[u.role];
     if (!collapse || !$(".navbar")) return;
     const out = '<li class="nav-item"><a class="nav-link" href="#" data-logout>Log out</a></li>';
@@ -76,6 +77,8 @@
       const nav = $$(".navbar-nav", collapse).pop();
       if (nav) nav.insertAdjacentHTML("beforeend", out);
     }
+    const ROLE = { landlord: "Landlord", manager: "Property manager", tenant: "Tenant", admin: "System admin" };
+    $$(".navbar-brand .brand-sub").forEach((e) => (e.textContent = ROLE[u.role]));
     const lo = $("[data-logout]"); if (lo) lo.addEventListener("click", (e) => { e.preventDefault(); logout(); });
   }
   // Property filter pills (replace the sample "J.Crown / Casa Verde" pills with the user's real properties)
@@ -395,7 +398,7 @@
     });
     // invite tenant
     const vacant = props.flatMap((p) => p.unit_list.filter((u) => u.vacant).map((u) => ({ ...u, prop: p.name })));
-    const m = modal("inviteTenantModal", "Invite a tenant", `<form id="inviteTenantForm"><div class="mb-3"><label class="form-label">Vacant unit</label><select class="form-select" name="unit" required><option value="">Choose a unit…</option>${vacant.map((u) => `<option value="${u.id}">${esc(u.prop)} · ${esc(u.name)} (${esc(u.type)}) · ${money(u.rent)}</option>`).join("")}</select></div>
+    const m = modal("inviteTenantModal", "Invite a tenant", `<form id="inviteTenantForm">${vacant.length ? "" : '<p class="small text-muted">There are no vacant units in your properties yet. Add units first, or ask the landlord.</p>'}<div class="mb-3"><label class="form-label">Vacant unit</label><select class="form-select" name="unit" required><option value="">Choose a unit…</option>${vacant.map((u) => `<option value="${u.id}">${esc(u.prop)} · ${esc(u.name)} (${esc(u.type)}) · ${money(u.rent)}</option>`).join("")}</select></div>
       <div class="mb-3"><label class="form-label">Full name</label><input class="form-control" name="name" required></div><div class="mb-3"><label class="form-label">Email</label><input class="form-control" type="email" name="email" required></div>
       <div class="mb-3"><label class="form-label">Mobile</label><input class="form-control" name="phone"></div><button class="btn btn-sage w-100" type="submit">Send invitation</button></form>`);
     $$('a[href^="mailto:invites"]').forEach((a) => { a.removeAttribute("href"); a.setAttribute("role", "button"); a.addEventListener("click", () => new bootstrap.Modal(m).show()); });
@@ -716,6 +719,6 @@
     if (roles && u.role === "landlord" && page !== "subscription") subscriptionBanner();
     if (roles && u.role === "tenant") { try { const h = await api("/tenant/home/"); personalise(h, u); rentBanner(h); } catch (e) { console.error(e); } }
     try { if (H[page]) await H[page](); }
-    catch (e) { console.error(e); const m = $("main") || document.body; const n = document.createElement("div"); n.className = "alert alert-danger container mt-3"; n.textContent = e.message; m.prepend(n); }
+    catch (e) { console.error(e); const m = $("main") || document.body; const n = document.createElement("div"); n.className = "alert alert-danger container mt-3"; n.textContent = e.message; m.prepend(n); } finally { const m = $("main"); if (m && m.hidden) m.hidden = false; }
   });
 })();
