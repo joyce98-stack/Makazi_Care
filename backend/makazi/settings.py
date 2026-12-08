@@ -80,7 +80,7 @@ MPESA = {k: os.getenv("MPESA_" + k.upper(), d) for k, d in {
 MPESA_ENV = MPESA["env"]
 MPESA_CONSUMER_KEY = MPESA["consumer_key"]
 MPESA_CONSUMER_SECRET = MPESA["consumer_secret"]
-MPESA_SHORTCODE = MPESA["shortcode"]
+MPESA_SHORTCODE = 174379
 MPESA_PASSKEY = MPESA["passkey"]
 MPESA_CALLBACK_URL = MPESA["callback_url"]
 
@@ -95,7 +95,7 @@ EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", f"Makazi Care <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "Makazi Care <noreply@localhost>")
 if EMAIL_HOST_USER and "EMAIL_BACKEND" not in os.environ:
     EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-    
+
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5500")
 REMINDER_DAYS = int(os.getenv("REMINDER_DAYS", "3"))
 
