@@ -48,6 +48,7 @@ class User(AbstractUser):
     skills = models.JSONField(default=list, blank=True)
     property_types = models.JSONField(default=list, blank=True)
     listed = models.BooleanField(default=False)
+    must_change_password = models.BooleanField(default=False)    # True while they still use the temporary password
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["name"]

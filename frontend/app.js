@@ -21,7 +21,7 @@
   };
   const user = () => { try { return JSON.parse(localStorage.getItem("user")); } catch { return null; } };
   const logout = () => { localStorage.clear(); location.href = "authpage.html"; };
-  const setSession = (r) => { localStorage.setItem("token", r.token); localStorage.setItem("user", JSON.stringify(r.user)); location.href = HOME[r.user.role]; };
+  const setSession = (r) => { localStorage.setItem("token", r.token); localStorage.setItem("user", JSON.stringify(r.user)); location.href = r.user.must_change_password ? "change-password.html" : HOME[r.user.role]; };
 
   async function api(path, opt = {}) {
     const headers = { "Content-Type": "application/json" };
@@ -102,6 +102,11 @@
     nodes.forEach((n) => { let t = n.nodeValue; rules.forEach(([re, to]) => (t = t.replace(re, to))); if (t !== n.nodeValue) n.nodeValue = t; });
   }
 
+  // Shown after onboarding someone: either "emailed" or, if email is not working, the login details to hand over.
+  const credsText = (r) => `Email: ${r.email} · Temporary password: ${r.temp_password} · Sign in at ${r.login}`;
+  const credsMsg = (r) => (r.emailed ? `Login details were emailed to ${r.email}.` : `The account was created, but the email could not be sent (${r.reason}). Give them these details: ${credsText(r)}`);
+  const credsHtml = (r, title) => (r.emailed ? `<strong>${title}</strong> Login details were emailed to ${esc(r.email)}.` : `<strong>${title} The email could not be sent (${esc(r.reason)}).</strong> Give them these details: ${esc(credsText(r))}`);
+
   const H = {};
 
   // ================================================== sign in / sign up / recovery
@@ -121,6 +126,13 @@
     const r = await api("/auth/reset/", { method: "POST", body: { uid: q.get("uid"), token: q.get("token"), password: v.password, confirmPassword: v.confirmPassword } });
     notice(f, r.detail + " Redirecting to sign in…", true); setTimeout(() => (location.href = "authpage.html"), 1500);
   });
+  H["change-password"] = () => {
+    if (!localStorage.getItem("token")) { location.href = "authpage.html"; return; }
+    onSubmit($("#changePasswordForm"), async (v) => {
+      if (v.password !== v.confirmPassword) throw new Error("The new passwords do not match.");
+      setSession(await api("/auth/change-password/", { method: "POST", body: v }));
+    });
+  };
   function accept(formId, pw, pw2, msgId) {
     const token = new URLSearchParams(location.search).get("token"), msg = $(msgId), form = $(formId);
     api(`/invites/${token}/`).then((i) => { $("h1").textContent = `Welcome, ${i.name}.`; }).catch((e) => { msg.textContent = e.message; msg.className = "mt-3 text-danger"; form.hidden = true; });
@@ -359,7 +371,7 @@
       <span class="c-meta"><span class="c-rent"><b>${t.rent.toLocaleString()}</b> <span>/mo</span></span><span class="c-date"><b>${fmt(t.since, true)}</b><span>${diff(t.since)}</span></span>
       <span class="c-status"><span class="chip ${t.status === "paid" ? "chip-paid" : "chip-over"}">${t.status === "paid" ? "Paid" : "Overdue"}</span></span></span><span class="chev"><i class="bi bi-chevron-down"></i></span></summary>
       <div class="tdetail"><dl class="tdetail-grid mb-0"><div><dt>Contact</dt><dd><a href="mailto:${esc(t.email)}">${esc(t.email)}</a>${t.phone ? `<br><a href="tel:${esc(t.phone)}">${esc(t.phone)}</a>` : ""}</dd></div>
-      <div><dt>Payment ref</dt><dd>${esc(t.ref)}</dd></div><div class="tactions"><a class="btn btn-sage btn-sm" href="mailto:${esc(t.email)}"><i class="bi bi-envelope"></i>Email ${esc(t.name.split(" ")[0])}</a></div></dl></div></details>`).join("")
+      <div><dt>Payment ref</dt><dd>${esc(t.ref)}</dd></div><div class="tactions"><a class="btn btn-sage btn-sm" href="mailto:${esc(t.email)}"><i class="bi bi-envelope"></i>Email ${esc(t.name.split(" ")[0])}</a>${t.pending ? ` <button class="btn btn-outline-earth btn-sm" data-resend-tenant="${t.id}">Resend login details</button><span class="small text-muted ms-2">Has not signed in yet</span>` : ""}</div></dl></div></details>`).join("")
       || '<p class="p-3 text-muted">No tenants yet. Use “Invite tenant” to add one.</p>';
     // property pills: rebuild with the real properties, filter with JS
     const bar = $(".toolbar"), firstSep = $(".sep", bar);
@@ -372,6 +384,15 @@
     $$("label[for=sOver] .n").forEach((n) => (n.textContent = T.filter((t) => t.status === "overdue").length));
     $(".css-note")?.remove();
     $(".empty")?.remove();   // sample "No overdue tenants at Casa Verde" message
+    $(".rows").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-resend-tenant]"); if (!b) return;
+      b.disabled = true;
+      try {
+        const x = await api(`/tenants/${b.dataset.resendTenant}/resend/`, { method: "POST" });
+        b.textContent = x.emailed ? "Sent ✓" : "Email failed";
+        if (!x.emailed) b.parentElement.insertAdjacentHTML("beforeend", `<p class="small text-danger mt-2 mb-0 w-100">${esc(credsMsg(x))}</p>`);
+      } catch (x) { b.textContent = x.message; } finally { b.disabled = false; }
+    });
     // invite tenant
     const vacant = props.flatMap((p) => p.unit_list.filter((u) => u.vacant).map((u) => ({ ...u, prop: p.name })));
     const m = modal("inviteTenantModal", "Invite a tenant", `<form id="inviteTenantForm"><div class="mb-3"><label class="form-label">Vacant unit</label><select class="form-select" name="unit" required><option value="">Choose a unit…</option>${vacant.map((u) => `<option value="${u.id}">${esc(u.prop)} · ${esc(u.name)} (${esc(u.type)}) · ${money(u.rent)}</option>`).join("")}</select></div>
@@ -380,7 +401,7 @@
     $$('a[href^="mailto:invites"]').forEach((a) => { a.removeAttribute("href"); a.setAttribute("role", "button"); a.addEventListener("click", () => new bootstrap.Modal(m).show()); });
     onSubmit($("#inviteTenantForm"), async (v, f) => {
       const r = await api("/invites/", { method: "POST", body: { ...v, role: "tenant" } });
-      notice(f, r.emailed ? `Invitation emailed to ${v.email}.` : "The invitation was created, but the email could not be sent. Share this link with the tenant: " + r.link, true);
+      notice(f, credsMsg(r), true);
     });
   };
 
@@ -405,13 +426,13 @@
         <div class="mgr-actions"><span class="small text-muted">Last active: ${m.last_login ? fmt(m.last_login, true) : "never"}</span><a class="btn btn-sage btn-sm" href="mailto:${esc(m.email)}"><i class="bi bi-envelope"></i>Email ${esc(m.name.split(" ")[0])}</a></div></article>`).join("") +
         iv.map((i) => `<article class="card-manager"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar pending">${initials(i.name)}</span><div class="mgr-title"><b>${esc(i.name)}</b><span>Invited ${fmt(i.created, true)}</span></div></div><span class="status-badge badge-pending">Invite Sent</span></div>
         <div class="mgr-grid"><div class="grid-cell"><small>Assigned properties</small><div class="prop-tags">${tagsP(i.properties)}</div></div><div class="grid-cell"><small>Contact details</small><b>${esc(i.phone || "—")}</b><span class="small text-muted">${esc(i.email)}</span></div></div>
-        <div class="mgr-actions"><span class="small text-muted">Link expires ${fmt(i.expires, true)}</span><div class="d-flex gap-2"><button class="btn btn-outline-earth btn-sm" data-resend="${i.id}">Resend invite</button><button class="btn btn-outline-earth btn-sm text-danger border-danger" data-revoke="${i.id}">Revoke</button></div></div></article>`).join("");
+        <div class="mgr-actions"><span class="small text-muted">Waiting for their first sign-in</span><div class="d-flex gap-2"><button class="btn btn-outline-earth btn-sm" data-resend="${i.id}">Resend invite</button><button class="btn btn-outline-earth btn-sm text-danger border-danger" data-revoke="${i.id}">Revoke</button></div></div></article>`).join("");
       $("#managerRecords").insertAdjacentHTML("afterbegin", html);
     };
     draw(data, invs);
     $("#managerRecords").addEventListener("click", async (e) => {
       const r = e.target.closest("[data-resend]"), v = e.target.closest("[data-revoke]");
-      if (r) { const x = await api(`/invites/${r.dataset.resend}/`, { method: "POST" }); r.textContent = x.emailed ? "Sent ✓" : "Email failed"; if (!x.emailed) r.title = x.link; }
+      if (r) { const x = await api(`/invites/${r.dataset.resend}/`, { method: "POST" }); r.textContent = x.emailed ? "Sent ✓" : "Email failed"; if (!x.emailed) { const ban = $("#manager-onboarded"); $("div", ban).innerHTML = credsHtml(x, "Login details."); show(ban); } }
       if (v) { await api(`/invites/${v.dataset.revoke}/`, { method: "DELETE" }); draw(await api("/managers/"), await api("/invites/")); }
     });
     $(".prop-select-box").innerHTML = data.properties.map((p) => `<div class="form-check"><input class="form-check-input" type="checkbox" id="ap${p.id}" name="assigned_prop" value="${p.id}" checked /><label class="form-check-label" for="ap${p.id}"><strong>${esc(p.name)}</strong> (${p.units} units)</label></div>`).join("");
@@ -419,8 +440,7 @@
       const res = await api("/invites/", { method: "POST", body: { role: "manager", name: v.manager_name, email: v.manager_email, phone: v.manager_phone, scope: v.permission_scope, welcome: v.welcome_message, properties: checked("assigned_prop") } });
       f.reset(); closeModal($("#onboardModal")); draw(await api("/managers/"), await api("/invites/"));
       const ban = $("#manager-onboarded"), msg = $("div", ban);
-      msg.innerHTML = res.emailed ? `<strong>Manager onboarded.</strong> An invitation link was emailed to ${esc(v.manager_email)}.`
-        : `<strong>Manager onboarded, but the email could not be sent.</strong> Share this link with them: <span style="word-break:break-all">${esc(res.link)}</span>`;
+      msg.innerHTML = credsHtml(res, "Manager onboarded.");
       show(ban);
     });
   };
@@ -597,7 +617,7 @@
     const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     const draw = async () => {
       S = await api("/subscription/");
-      $("#subStatus").textContent = LABEL[S.status];
+      $("#subStatus").textContent = LABEL[S.status]; $("#subStatus").dataset.state = S.status;
       $("#subLine").textContent = { trial: `Your free trial ends on ${fmt(S.until, true)} (${plural(S.days_left, "day")} left).`, active: `Active until ${fmt(S.until, true)} (${plural(S.days_left, "day")} left).`,
         grace: `Your subscription ended. You have until ${fmt(S.until, true)} to renew.`, expired: "Your subscription has expired. Renew below to continue adding properties, inviting people and preparing rent charges." }[S.status];
       $("#subUnits").textContent = `You have ${plural(S.current_units, "unit")}. ` + (S.status === "trial" ? "Units are unlimited during your trial." : `Your plan covers ${plural(S.covered_units, "unit")}.`);
@@ -689,6 +709,7 @@
     const roles = ACCESS[page], u = user();
     if (roles) {
       if (!localStorage.getItem("token") || !u) { location.href = "authpage.html"; return; }
+      if (u.must_change_password) { location.href = "change-password.html"; return; }
       if (!roles.includes(u.role)) { location.href = HOME[u.role]; return; }
     }
     chrome();

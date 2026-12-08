@@ -69,7 +69,7 @@ def tenants_for(u):
 
 
 def udict(u):
-    return {"id": u.id, "name": u.name, "email": u.email, "phone": u.phone, "role": u.role}
+    return {"id": u.id, "name": u.name, "email": u.email, "phone": u.phone, "role": u.role, "must_change_password": u.must_change_password}
 
 
 def tok(u):
@@ -219,7 +219,7 @@ def tenant_dict(t):
     return {"id": t.id, "name": t.user.name, "email": t.user.email, "phone": t.user.phone,
             "unit": unit.name if unit else "", "property": unit.property.name if unit else "", "property_id": unit.property_id if unit else None,
             "rent": float(unit.rent) if unit else 0, "since": t.move_in.isoformat(), "ref": t.payment_ref,
-            "status": "overdue" if any(c.overdue for c in t.charges.all()) else "paid"}
+            "status": "overdue" if any(c.overdue for c in t.charges.all()) else "paid", "pending": t.user.must_change_password}
 
 
 @api_view(["GET"])
@@ -295,7 +295,7 @@ def invites(request):
     u, d = request.user, request.data
     if request.method == "GET":
         need(u, "landlord", "admin")
-        qs = Invite.objects.filter(role="manager", accepted=False, expires__gt=timezone.now())
+        qs = Invite.objects.filter(role="manager", accepted=False)
         if u.role != "admin": qs = qs.filter(invited_by=u)
         return Response([{"id": i.id, "name": i.name, "email": i.email, "phone": i.phone, "scope": i.scope, "expires": i.expires.isoformat(),
                           "created": i.created.isoformat(), "properties": [{"name": p.name, "units": p.units.count()} for p in i.properties.all()]} for i in qs])
@@ -318,8 +318,12 @@ def invites(request):
         inv.properties.set(ps)
     else:
         raise Bad("Unknown role.")
-    emailed = mail_invite(inv, d.get("welcome", ""))
-    return Response({"id": inv.id, "link": invite_link(inv), "emailed": emailed}, status=201)
+    try:
+        res = provision(inv, d.get("welcome", ""))
+    except Bad:
+        inv.delete()
+        raise
+    return Response({"id": inv.id, **res}, status=201)
 
 
 @api_view(["POST", "DELETE"])
@@ -328,10 +332,12 @@ def invite_action(request, pk):
     inv = Invite.objects.filter(pk=pk, invited_by=request.user, accepted=False).first()
     if not inv: raise Bad("Invitation not found.")
     if request.method == "DELETE":
-        inv.delete(); return Response({"detail": "Invitation revoked."})
-    inv.expires = timezone.now() + timedelta(days=7); inv.save()
-    ok = mail_invite(inv)
-    return Response({"detail": "Invitation re-sent." if ok else "The email could not be sent.", "emailed": ok, "link": invite_link(inv)})
+        pending = User.objects.filter(email__iexact=inv.email, must_change_password=True).first()
+        if pending: pending.delete()          # they never signed in, so remove the unused account
+        inv.delete()
+        return Response({"detail": "Invitation revoked."})
+    res = provision(inv)
+    return Response({**res, "detail": "Login details re-sent." if res["emailed"] else "The email could not be sent."})
 
 
 @api_view(["GET", "POST"])
@@ -356,7 +362,7 @@ def invite_detail(request, token):
 @api_view(["GET"])
 def managers(request):
     need(request.user, "landlord", "admin")
-    ms = User.objects.filter(role="manager", managed_properties__in=props_for(request.user)).distinct()
+    ms = User.objects.filter(role="manager", must_change_password=False, managed_properties__in=props_for(request.user)).distinct()
     out = []
     for m in ms:
         ps = m.managed_properties.filter(pk__in=props_for(request.user))
@@ -832,3 +838,76 @@ def subscription_callback(request, secret):
         else:
             pay.status, pay.failure = "failed", str(cb.get("ResultDesc", ""))[:120]; pay.save()
     return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+# ------------------------------------------------------------------ onboarding: account + temporary password + email
+def temp_password():
+    import secrets
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"      # no look-alike characters
+    return "".join(secrets.choice(alphabet) for _ in range(10))
+
+
+def real_email():
+    return "smtp" in settings.EMAIL_BACKEND.lower()
+
+
+def deliver(user, pw, inviter, where, welcome=""):
+    """Email the login details. If email is not working, hand the details back so they can be shared by hand."""
+    role = {"tenant": "a tenant", "manager": "a property manager"}.get(user.role, "a user")
+    login = f"{settings.FRONTEND_URL}/authpage.html"
+    body = (f"Hello {user.name},\n\n{inviter} has added you to Makazi Care as {role}" + (f" for {where}" if where else "") + ".\n\n"
+            + (f"{welcome}\n\n" if welcome else "")
+            + f"Sign in here: {login}\nChoose the \"{'Tenant' if user.role == 'tenant' else 'Property manager'}\" portal.\n\nEmail: {user.email}\nTemporary password: {pw}\n\n"
+            "You will be asked to choose your own password the first time you sign in.\n\nMakazi Care")
+    emailed, reason = False, ""
+    if not real_email():
+        reason = "email is not set up on the server yet"
+    else:
+        try:
+            send_mail("Your Makazi Care login details", body, None, [user.email]); emailed = True
+        except Exception:
+            logging.getLogger(__name__).exception("Login email failed for %s", user.email)
+            reason = "the email server refused the message"
+    return {"emailed": emailed, "reason": reason, "email": user.email, "login": login, "temp_password": None if emailed else pw}
+
+
+def provision(inv, welcome=""):
+    """Create (or refresh) the account behind an invitation, then email the login details."""
+    pw = temp_password()
+    user = User.objects.filter(email__iexact=inv.email).first()
+    if user and not user.must_change_password:
+        raise Bad("This person already has an account.")
+    if user:
+        user.set_password(pw); user.save()
+    else:
+        if inv.unit and inv.unit.tenants.exists(): raise Bad("That unit is now occupied.")
+        user = User.objects.create_user(inv.email.lower(), pw, name=inv.name, role=inv.role, phone=inv.phone, must_change_password=True)
+        if inv.role == "tenant": Tenant.objects.create(user=user, unit=inv.unit)
+        else:
+            for p in inv.properties.all(): p.managers.add(user)
+    where = f"unit {inv.unit.name} at {inv.unit.property.name}" if inv.unit else ", ".join(x.name for x in inv.properties.all())
+    return deliver(user, pw, inv.invited_by.name, where, welcome)
+
+
+@api_view(["POST"])
+def tenant_resend(request, pk):
+    need(request.user, "landlord", "manager")
+    t = tenants_for(request.user).filter(pk=pk).first()
+    if not t: raise Bad("Tenant not found.")
+    if not t.user.must_change_password: raise Bad("This tenant has already chosen their own password. Use Forgot password if they cannot sign in.")
+    pw = temp_password(); t.user.set_password(pw); t.user.save()
+    return Response(deliver(t.user, pw, request.user.name, f"unit {t.unit.name} at {t.unit.property.name}" if t.unit else ""))
+
+
+@api_view(["POST"])
+def change_password(request):
+    """First sign-in: swap the temporary password for one the person chooses."""
+    u, d = request.user, request.data
+    if not u.check_password(d.get("currentPassword") or ""): raise Bad("The temporary password is not correct.")
+    new = d.get("password") or ""
+    if len(new) < 10 or new != d.get("confirmPassword"): raise Bad("Passwords must match and be at least 10 characters.")
+    if new == d.get("currentPassword"): raise Bad("Choose a password different from the temporary one.")
+    u.set_password(new); u.must_change_password = False; u.save()
+    Token.objects.filter(user=u).delete()
+    Invite.objects.filter(email__iexact=u.email, accepted=False).update(accepted=True)
+    return Response(session(u))
