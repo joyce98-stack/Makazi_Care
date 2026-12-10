@@ -1,4 +1,8 @@
 """Minimal Safaricom Daraja client: OAuth, C2B register-URL and (sandbox only) C2B simulate."""
+import base64
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 from django.conf import settings
 
 import requests
@@ -48,3 +52,26 @@ def simulate(shortcode, amount, ref, msisdn):
     """Sandbox only: pretend a customer paid the PayBill."""
     return _post("/mpesa/c2b/v1/simulate", {"ShortCode": shortcode, "CommandID": "CustomerPayBillOnline",
                                             "Amount": int(amount), "Msisdn": msisdn, "BillRefNumber": ref})
+
+
+def stk_push(phone, amount, account_reference, description, callback_url):
+    """Prompt a customer to authorize an M-Pesa payment for a subscription."""
+    shortcode, passkey = settings.MPESA_SHORTCODE, settings.MPESA_PASSKEY
+    if not shortcode or not passkey:
+        raise DarajaError("MPESA_SHORTCODE and MPESA_PASSKEY must be configured for online payments.")
+    timestamp = datetime.now(ZoneInfo(settings.TIME_ZONE)).strftime("%Y%m%d%H%M%S")
+    password = base64.b64encode(f"{shortcode}{passkey}{timestamp}".encode()).decode()
+    body = {
+        "BusinessShortCode": shortcode,
+        "Password": password,
+        "Timestamp": timestamp,
+        "TransactionType": settings.MPESA_TRANSACTION_TYPE,
+        "Amount": int(amount),
+        "PartyA": phone,
+        "PartyB": shortcode,
+        "PhoneNumber": phone,
+        "CallBackURL": callback_url,
+        "AccountReference": account_reference,
+        "TransactionDesc": description[:13],
+    }
+    return _post("/mpesa/stkpush/v1/processrequest", body)

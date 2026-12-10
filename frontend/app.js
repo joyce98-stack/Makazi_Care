@@ -16,7 +16,7 @@
   const ACCESS = {
     adminhomepage: ["admin"], landlordhomepage: ["landlord"], collections: ["landlord"], subscription: ["landlord"], paymentreport: ["landlord"], propertymanagerlist: ["landlord"],
     apartments: ["landlord", "manager"], tenantslist: ["landlord", "manager"], extensionrequests: ["landlord", "manager"],
-    propertymanager: ["manager"], pmpaymentreport: ["manager"], pmrequests: ["manager"], "manager-profile": ["manager"],
+    propertymanager: ["manager"], pmpaymentreport: ["manager"], pmrequests: ["manager", "landlord"], messages: ["landlord", "manager", "tenant"], notifications: ["landlord", "manager", "tenant"], tenantstatement: ["tenant"], "manager-profile": ["manager"],
     findapartments: ["manager"], tenanthomepage: ["tenant"], tenantpaypage: ["tenant"], tenantreceipts: ["tenant"], extension: ["tenant"], relocation: ["tenant"], maintenance: ["tenant"],
   };
   const user = () => { try { return JSON.parse(localStorage.getItem("user")); } catch { return null; } };
@@ -56,9 +56,9 @@
 
   // ---------- page chrome: one consistent navbar per role, user name/avatar, log-out
   const MENU = {
-    landlord: [["landlordhomepage", "Dashboard"], ["tenantslist", "Tenants"], ["apartments", "Apartments"], ["propertymanagerlist", "Managers"], ["extensionrequests", "Extensions"], ["paymentreport", "Payment report"], ["collections", "Payment setup"], ["subscription", "Subscription"]],
-    manager: [["propertymanager", "Overview"], ["apartments", "My apartments"], ["findapartments", "Find apartments"], ["tenantslist", "Tenants"], ["pmrequests", "Requests"], ["pmpaymentreport", "Payments"], ["manager-profile", "My listing"]],
-    tenant: [["tenanthomepage", "Home"], ["tenantpaypage", "Pay rent"], ["tenantreceipts", "Receipts"], ["maintenance", "Maintenance"], ["relocation", "Relocation"], ["extension", "Extension"]],
+    landlord: [["landlordhomepage", "Dashboard"], ["tenantslist", "Tenants"], ["apartments", "Apartments"], ["propertymanagerlist", "Managers"], ["extensionrequests", "Requests"], ["pmrequests", "Maintenance"], ["paymentreport", "Payment report"], ["collections", "Payment setup"], ["subscription", "Subscription"]],
+    manager: [["propertymanager", "Overview"], ["apartments", "My apartments"], ["findapartments", "Find apartments"], ["tenantslist", "Tenants"], ["pmrequests", "Maintenance"], ["extensionrequests", "Requests"], ["pmpaymentreport", "Payments"], ["manager-profile", "My listing"]],
+    tenant: [["tenanthomepage", "Home"], ["tenantpaypage", "Pay rent"], ["tenantreceipts", "Receipts"], ["tenantstatement", "Statement"], ["maintenance", "Maintenance"], ["relocation", "Relocation"], ["extension", "Extension"]],
   };
   function chrome() {
     const u = user(); if (!u) return;
@@ -66,7 +66,8 @@
     document.body.dataset.role = u.role;
     const collapse = $(".navbar-collapse"), menu = MENU[u.role];
     if (!collapse || !$(".navbar")) return;
-    const out = '<li class="nav-item"><a class="nav-link" href="#" data-logout>Log out</a></li>';
+    const inbox = u.role === "admin" ? "" : '<li class="nav-item"><a class="nav-link" href="messages.html">Messages <span class="badge rounded-pill bg-danger" id="msgBadge" hidden></span></a></li><li class="nav-item"><a class="nav-link" href="notifications.html">Alerts <span class="badge rounded-pill bg-danger" id="alertBadge" hidden></span></a></li>';
+    const out = inbox + '<li class="nav-item"><a class="nav-link" href="#" data-logout>Log out</a></li>';
     if (menu) {
       const keep = $(":scope > .d-flex", collapse);          // avatar + name block, if the page has one
       collapse.innerHTML = '<ul class="navbar-nav me-auto gap-lg-1">' + menu.map(([p, l]) =>
@@ -77,6 +78,7 @@
       const nav = $$(".navbar-nav", collapse).pop();
       if (nav) nav.insertAdjacentHTML("beforeend", out);
     }
+    if ($("#msgBadge")) { refreshBadges(); setInterval(refreshBadges, 60000); }
     const ROLE = { landlord: "Landlord", manager: "Property manager", tenant: "Tenant", admin: "System admin" };
     $$(".navbar-brand .brand-sub").forEach((e) => (e.textContent = ROLE[u.role]));
     const lo = $("[data-logout]"); if (lo) lo.addEventListener("click", (e) => { e.preventDefault(); logout(); });
@@ -109,6 +111,34 @@
   const credsText = (r) => `Email: ${r.email} · Temporary password: ${r.temp_password} · Sign in at ${r.login}`;
   const credsMsg = (r) => (r.emailed ? `Login details were emailed to ${r.email}.` : `The account was created, but the email could not be sent (${r.reason}). Give them these details: ${credsText(r)}`);
   const credsHtml = (r, title) => (r.emailed ? `<strong>${title}</strong> Login details were emailed to ${esc(r.email)}.` : `<strong>${title} The email could not be sent (${esc(r.reason)}).</strong> Give them these details: ${esc(credsText(r))}`);
+
+  const media = (u) => (u && u.startsWith("/media/") ? API.replace(/\/api\/?$/, "") + u : u);     // uploaded photos live on the backend
+  function flash(html, ok = true) {
+    const main = $("main"); if (!main) return;
+    $(".js-flash")?.remove();
+    main.insertAdjacentHTML("afterbegin", `<div class="container pt-3 js-flash"><div class="alert alert-${ok ? "success" : "danger"} mb-0" role="status" style="word-break:break-word">${html}</div></div>`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  async function refreshBadges() {
+    try {
+      const c = await api("/notifications/?count=1");
+      [["msgBadge", c.messages], ["alertBadge", c.unread]].forEach(([id, n]) => { const e = $("#" + id); if (e) { e.textContent = n; e.hidden = !n; } });
+    } catch { /* badges are optional */ }
+  }
+  let RC = {};
+  function printReceipt(id) {                       // opens a clean receipt; choose "Save as PDF" in the print window
+    const p = (RC.payments || []).find((x) => x.id == id), u = user(); if (!p) return;
+    const w = window.open("", "_blank");
+    if (!w) { flash("Please allow pop-ups so the receipt can open.", false); return; }
+    w.document.write(`<!doctype html><title>Receipt ${esc(p.receipt)}</title><body style="font-family:Arial,sans-serif;max-width:540px;margin:40px auto;color:#2f2720">
+      <h1 style="color:#3a4a38;margin:0">Makazi Care</h1><p style="margin:4px 0 18px;color:#6e6355">Rent receipt</p><hr>
+      <table style="width:100%;font-size:15px;border-collapse:collapse">
+      ${[["Receipt no.", p.receipt], ["Received from", u.name], ["Unit", `${RC.unit || "-"} · ${RC.property || ""}`], ["For", p.covers], ["Paid via", p.method === "paybill" ? "M-Pesa PayBill" : p.method],
+         ["Date", new Date(p.paid_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })]].map(([k, v]) => `<tr><td style="padding:8px 0;color:#6e6355">${k}</td><td style="padding:8px 0;text-align:right">${esc(v)}</td></tr>`).join("")}
+      <tr><td style="padding:12px 0;border-top:2px solid #3a4a38"><b>Amount paid</b></td><td style="padding:12px 0;border-top:2px solid #3a4a38;text-align:right;font-size:20px"><b>${money(p.amount)}</b></td></tr></table>
+      <p style="margin-top:28px;color:#6e6355;font-size:13px">Thank you. This receipt was generated by Makazi Care.</p><script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body>`);
+    w.document.close();
+  }
 
   const H = {};
 
@@ -154,11 +184,15 @@
     const t = await api("/tenant/home/"), set = (id, v) => { const e = $("#" + id); if (e) e.textContent = v; };
     $("#tenantPropertyName").textContent = t.property || "No home assigned yet";
     $("#tenantPropertyAddress").innerHTML = `<i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${esc(t.location || "Location not set")}`;
-    const img = $("#tenantPropertyPhoto"); if (t.photo) img.src = t.photo; else img.style.display = "none";
+    const img = $("#tenantPropertyPhoto"); if (t.photo) img.src = media(t.photo); else img.style.display = "none";
     $("#tenantUnitTag").innerHTML = `<i class="bi bi-door-open" aria-hidden="true"></i> ${esc(t.unit ? "Unit " + t.unit + (t.house_type ? " · " + t.house_type : "") : "Unit details pending")}`;
     set("tenantFullName", t.name); set("tenantUnit", t.unit || "—"); set("tenantLeaseDate", fmt(t.move_in, true)); set("tenantRent", money(t.rent));
     set("tenantDueDate", t.due_date ? fmt(t.due_date, true) : "Not set"); set("tenantDueNote", t.due_date ? "Balance " + money(t.balance) : "No rent due right now");
-    set("tenantPropertyManager", t.manager || "Not assigned");
+    const pm = $("#tenantPropertyManager");
+    if (t.manager) pm.innerHTML = `${esc(t.manager)}<br><small class="text-muted">${esc([t.manager_phone, t.manager_email].filter(Boolean).join(" · "))}</small>`;
+    else pm.innerHTML = t.landlord ? `No manager assigned yet<br><small class="text-muted">Your landlord: ${esc(t.landlord)}${t.landlord_phone ? " · " + esc(t.landlord_phone) : ""}</small>` : "Not assigned";
+    const toId = t.manager_id || t.landlord_id, act = $(".actions");
+    if (act && toId) act.insertAdjacentHTML("afterbegin", `<a class="btn btn-sage" href="messages.html?to=${toId}"><i class="bi bi-chat-dots" aria-hidden="true"></i>Message ${t.manager ? "my manager" : "my landlord"}</a>`);
     set("tenantMpesaDetails", t.shortcode ? `PayBill ${t.shortcode} · Account ${t.ref}` : "PayBill details are not set up yet.");
     if (t.bank_name) { set("tenantBankName", t.bank_name); set("tenantBankAccountName", t.bank_account_name); set("tenantBankAccountNumber", "Acc. no. " + t.bank_account_number + " · Ref " + t.ref); }
     $("#tenant-dashboard-main").hidden = false;
@@ -271,7 +305,7 @@
     $(".property-name").innerHTML = `${esc(w.join(" "))} <em>${esc(last)}</em>`;
     $(".property-address").innerHTML = `<i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${esc(p ? p.location : "Add your first apartment to get started")}`;
     $(".photo-tag").innerHTML = `<i class="bi bi-buildings"></i> ${esc(p ? p.name : "Apartments")}`;
-    const img = $(".property-photo img"); if (p && p.photo) img.src = p.photo; else img.style.display = "none";
+    const img = $(".property-photo img"); if (p && p.photo) img.src = media(p.photo); else img.style.display = "none";
     const nums = $$(".unit-stat b"); if (p) { nums[0].textContent = p.units; nums[1].textContent = p.occupied; nums[2].textContent = p.vacant; }
     $(".panel-head .status").textContent = d.month;
     const fill = $(".ring .fill"), C = 2 * Math.PI * 84;
@@ -289,7 +323,7 @@
     $("h1").innerHTML = `Good ${hr < 12 ? "morning" : hr < 17 ? "afternoon" : "evening"}, <em>${esc(u.name.split(" ")[0])}.</em>`;
     const box = $("#properties");
     $(".section-heading", box).textContent = p ? p.name : "No property assigned yet";
-    const img = $(".property-visual img"); if (p && p.photo) img.src = p.photo; else img.style.display = "none";
+    const img = $(".property-visual img"); if (p && p.photo) img.src = media(p.photo); else img.style.display = "none";
     $(".property-caption strong").innerHTML = `<i class="bi bi-geo-alt me-1"></i>${esc(p ? p.location : "—")}`;
     $(".property-caption span").textContent = p ? `${p.occupied} of ${p.units} units occupied` : "";
     $(".payments-copy").textContent = d.month + " collection";
@@ -305,10 +339,10 @@
   };
 
   // ================================================== apartments
-  const aptCard = (p) => `<article class="apt"><div class="apt-photo">${p.photo ? `<img src="${esc(p.photo)}" alt="${esc(p.name)}">` : '<div class="apt-photo-placeholder"><i class="bi bi-buildings"></i></div>'}</div>
+  const aptCard = (p) => `<article class="apt" data-id="${p.id}"><div class="apt-photo">${p.photo ? `<img src="${esc(media(p.photo))}" alt="${esc(p.name)}">` : '<div class="apt-photo-placeholder"><i class="bi bi-buildings"></i></div>'}</div>
     <div class="apt-body"><h2 class="apt-name">${esc(p.name)}</h2><p class="apt-meta"><i class="bi bi-geo-alt"></i> ${esc(p.location)}<span class="sep">·</span>${p.units} ${p.category === "house" ? "houses" : "units"}<span class="sep">·</span>${p.occupied} occupied</p>
     <table class="types"><thead><tr><th>House type</th><th>Count</th><th>Price / month</th></tr></thead><tbody>${p.types.map((t) => `<tr><td class="type">${esc(t.type)}</td><td>${t.count}</td><td class="price">${money(t.price)}</td></tr>`).join("")}</tbody>
-    <tfoot><tr><td>Total</td><td class="num">${p.units}</td><td></td></tr></tfoot></table></div></article>`;
+    <tfoot><tr><td>Total</td><td class="num">${p.units}</td><td></td></tr></tfoot></table>${aptButtons(p)}</div></article>`;
   H.apartments = async () => {
     const box = $(".apartments"), landlord = user().role === "landlord";
     const draw = async () => {
@@ -369,12 +403,12 @@
     const rank = (key, dir = 1) => { const s = [...T].sort((a, b) => (a[key] > b[key] ? dir : -dir)); return new Map(s.map((t, i) => [t.id, i + 1])); };
     const rU = rank("unit"), rN = rank("name"), rR = rank("rent"), rD = rank("since", -1);
     const diff = (iso) => { const m = Math.max(1, Math.round((Date.now() - toDate(iso)) / 2.63e9)); return m >= 12 ? Math.floor(m / 12) + " yrs" : m + " mos"; };
-    $(".rows").innerHTML = T.map((t) => `<details class="trow" data-p="${t.property_id}" data-s="${t.status}" style="--u:${rU.get(t.id)}; --n:${rN.get(t.id)}; --r:${rR.get(t.id)}; --d:${rD.get(t.id)};"><summary>
+    $(".rows").innerHTML = T.map((t) => `<details class="trow" data-tid="${t.id}" data-p="${t.property_id}" data-s="${t.status}" style="--u:${rU.get(t.id)}; --n:${rN.get(t.id)}; --r:${rR.get(t.id)}; --d:${rD.get(t.id)};"><summary>
       <span class="c-unit"><span class="unit-badge">${esc(t.unit || "—")}</span></span><span class="who"><span class="who-avatar">${initials(t.name)}</span><span class="text-truncate"><b>${esc(t.name)}</b><span>${esc(t.property)}</span></span></span>
       <span class="c-meta"><span class="c-rent"><b>${t.rent.toLocaleString()}</b> <span>/mo</span></span><span class="c-date"><b>${fmt(t.since, true)}</b><span>${diff(t.since)}</span></span>
       <span class="c-status"><span class="chip ${t.status === "paid" ? "chip-paid" : "chip-over"}">${t.status === "paid" ? "Paid" : "Overdue"}</span></span></span><span class="chev"><i class="bi bi-chevron-down"></i></span></summary>
       <div class="tdetail"><dl class="tdetail-grid mb-0"><div><dt>Contact</dt><dd><a href="mailto:${esc(t.email)}">${esc(t.email)}</a>${t.phone ? `<br><a href="tel:${esc(t.phone)}">${esc(t.phone)}</a>` : ""}</dd></div>
-      <div><dt>Payment ref</dt><dd>${esc(t.ref)}</dd></div><div class="tactions"><a class="btn btn-sage btn-sm" href="mailto:${esc(t.email)}"><i class="bi bi-envelope"></i>Email ${esc(t.name.split(" ")[0])}</a>${t.pending ? ` <button class="btn btn-outline-earth btn-sm" data-resend-tenant="${t.id}">Resend login details</button><span class="small text-muted ms-2">Has not signed in yet</span>` : ""}</div></dl></div></details>`).join("")
+      <div><dt>Payment ref</dt><dd>${esc(t.ref)}</dd></div><div class="tactions"><a class="btn btn-sage btn-sm" href="mailto:${esc(t.email)}"><i class="bi bi-envelope"></i>Email ${esc(t.name.split(" ")[0])}</a>${t.pending ? ` <button class="btn btn-outline-earth btn-sm" data-resend-tenant="${t.id}">Resend login details</button><span class="small text-muted ms-2">Has not signed in yet</span>` : ""} <button class="btn btn-outline-earth btn-sm" data-t-edit="${t.id}">Edit</button> <button class="btn btn-outline-earth btn-sm" data-t-reset="${t.user_id}" data-name="${esc(t.name)}">Reset password</button> <button class="btn btn-outline-earth btn-sm text-danger border-danger" data-t-out="${t.id}">Move out</button></div></dl></div></details>`).join("")
       || '<p class="p-3 text-muted">No tenants yet. Use “Invite tenant” to add one.</p>';
     // property pills: rebuild with the real properties, filter with JS
     const bar = $(".toolbar"), firstSep = $(".sep", bar);
@@ -426,7 +460,7 @@
       $$("#managerRecords article.card-manager").forEach((e) => e.remove());
       const html = d.managers.map((m) => `<article class="card-manager highlight"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar">${initials(m.name)}</span><div class="mgr-title"><b>${esc(m.name)}</b><span>Property manager · Joined ${fmt(m.since, true)}</span></div></div><span class="status-badge badge-active">Active</span></div>
         <div class="mgr-grid"><div class="grid-cell"><small>Assigned properties</small><div class="prop-tags">${tagsP(m.properties)}</div></div><div class="grid-cell"><small>Contact details</small><b>${esc(m.phone || "—")}</b><span class="small text-muted">${esc(m.email)}</span></div></div>
-        <div class="mgr-actions"><span class="small text-muted">Last active: ${m.last_login ? fmt(m.last_login, true) : "never"}</span><a class="btn btn-sage btn-sm" href="mailto:${esc(m.email)}"><i class="bi bi-envelope"></i>Email ${esc(m.name.split(" ")[0])}</a></div></article>`).join("") +
+        <div class="mgr-actions"><span class="small text-muted">Last active: ${m.last_login ? fmt(m.last_login, true) : "never"}</span><a class="btn btn-sage btn-sm" href="mailto:${esc(m.email)}"><i class="bi bi-envelope"></i>Email ${esc(m.name.split(" ")[0])}</a> <button class="btn btn-outline-earth btn-sm" data-t-reset="${m.id}" data-name="${esc(m.name)}">Reset password</button></div></article>`).join("") +
         iv.map((i) => `<article class="card-manager"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar pending">${initials(i.name)}</span><div class="mgr-title"><b>${esc(i.name)}</b><span>Invited ${fmt(i.created, true)}</span></div></div><span class="status-badge badge-pending">Invite Sent</span></div>
         <div class="mgr-grid"><div class="grid-cell"><small>Assigned properties</small><div class="prop-tags">${tagsP(i.properties)}</div></div><div class="grid-cell"><small>Contact details</small><b>${esc(i.phone || "—")}</b><span class="small text-muted">${esc(i.email)}</span></div></div>
         <div class="mgr-actions"><span class="small text-muted">Waiting for their first sign-in</span><div class="d-flex gap-2"><button class="btn btn-outline-earth btn-sm" data-resend="${i.id}">Resend invite</button><button class="btn btn-outline-earth btn-sm text-danger border-danger" data-revoke="${i.id}">Revoke</button></div></div></article>`).join("");
@@ -686,7 +720,7 @@
       box.setAttribute("aria-busy", "false");
       box.innerHTML = rows.map((l) => { const s = l.subscription, lp = s.last_payment; return `<article class="admin-landlord-card">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2"><div><h3>${esc(l.name)}</h3><p class="text-muted small mb-0">${esc(l.email)}${l.phone ? " · " + esc(l.phone) : ""} · Joined ${fmt(l.joined, true)}</p></div>
-        <span class="status-badge badge-${BADGE[s.status]}">${LABEL[s.status]}</span></div>
+        <span class="d-flex align-items-center gap-2"><span class="status-badge badge-${BADGE[s.status]}">${LABEL[s.status]}</span><button class="btn btn-outline-earth btn-sm" data-t-reset="${l.id}" data-name="${esc(l.name)}">Reset password</button></span></div>
         <dl class="row small mt-3 mb-3 gx-3 gy-1"><dt class="col-6 col-md-3">${DUE[s.status]}</dt><dd class="col-6 col-md-3">${fmt(s.until, true)}${s.status === "expired" ? "" : ` (${s.days_left} day${s.days_left === 1 ? "" : "s"})`}</dd>
         <dt class="col-6 col-md-3">Plan covers</dt><dd class="col-6 col-md-3">${s.status === "trial" ? "Unlimited (trial)" : s.covered_units + " units"}</dd>
         <dt class="col-6 col-md-3">Monthly price</dt><dd class="col-6 col-md-3">${money(s.monthly)}</dd>
@@ -701,11 +735,205 @@
       addBtn.insertAdjacentHTML("afterend", '<button type="button" class="btn btn-outline-earth btn-sm ms-2" id="sendReminders"><i class="bi bi-bell me-1" aria-hidden="true"></i>Send rent reminders now</button>');
       $("#sendReminders").addEventListener("click", async (e) => {
         const b = e.currentTarget; b.disabled = true;
-        try { const r = await api("/admin/send-reminders/", { method: "POST" }); b.textContent = `Sent ${r.sent}${r.failed ? ", failed " + r.failed : ""}`; } catch (x) { b.textContent = x.message; } finally { b.disabled = false; }
+        try { const r = await api("/admin/send-reminders/", { method: "POST" }); b.textContent = `Alerts ${r.alerts} · emails ${r.sent}${r.failed ? " (failed " + r.failed + ")" : ""} · SMS ${r.sms}`; } catch (x) { b.textContent = x.message; } finally { b.disabled = false; }
       });
     }
     onSubmit($("#adminRegisterForm"), async (v, f) => { await api("/admin/admins/", { method: "POST", body: { ...v, passwordConfirm: v.password } }); f.reset(); notice(f, "Administrator created.", true); });
   };
+
+  // ================================================== extras: messages, alerts, requests, edit/delete, payments, receipts, statement
+  const wrap = (name, fn) => { const orig = H[name]; H[name] = async () => { if (orig) await orig(); await fn(); }; };
+  const aptButtons = (p) => (user() && user().role === "landlord" && page === "apartments"
+    ? `<div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-outline-earth btn-sm" data-apt-edit="${p.id}"><i class="bi bi-pencil"></i> Edit</button><button type="button" class="btn btn-outline-earth btn-sm" data-apt-units="${p.id}"><i class="bi bi-door-open"></i> Units</button><button type="button" class="btn btn-outline-earth btn-sm text-danger border-danger" data-apt-del="${p.id}"><i class="bi bi-trash"></i> Delete</button></div>` : "");
+  const fileToData = (f) => new Promise((ok, no) => { if (f.size > 1.5e6) return no(new Error("Photo is too large (max 1.5 MB).")); const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+
+  // ----- reset someone's password (landlord / manager / admin) - the temporary password is shown on screen
+  const resetMsg = (r) => `New temporary password for <b>${esc(r.name)}</b>: <code style="font-size:1.05rem">${esc(r.temp_password)}</code>. ${r.emailed ? "It was also emailed to them." : `The email could not be sent (${esc(r.reason)}), so please give it to them yourself.`} They must choose their own password at their next sign-in at ${esc(r.login)}.`;
+  if (["tenantslist", "propertymanagerlist", "adminhomepage"].includes(page)) {
+    document.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-t-reset]"); if (!b) return;
+      if (!confirm(`Reset the password for ${b.dataset.name || "this person"}? Their current password will stop working.`)) return;
+      b.disabled = true;
+      try { flash(resetMsg(await api(`/users/${b.dataset.tReset}/reset-password/`, { method: "POST" }))); } catch (x) { flash(esc(x.message), false); } finally { b.disabled = false; }
+    });
+  }
+
+  // ----- apartments: edit, manage units, delete
+  if (page === "apartments") {
+    document.addEventListener("click", async (e) => {
+      const ed = e.target.closest("[data-apt-edit]"), un = e.target.closest("[data-apt-units]"), de = e.target.closest("[data-apt-del]");
+      if (!(ed || un || de)) return;
+      const id = +(ed || un || de).dataset[ed ? "aptEdit" : un ? "aptUnits" : "aptDel"];
+      const p = (await api("/properties/")).find((x) => x.id === id); if (!p) return;
+      if (de) {
+        if (!confirm(`Delete ${p.name}? Its units are removed too. This cannot be undone.`)) return;
+        try { await api(`/properties/${id}/`, { method: "DELETE" }); location.reload(); } catch (x) { flash(esc(x.message), false); }
+        return;
+      }
+      $("#aptModal")?.remove();
+      if (ed) {
+        const m = modal("aptModal", "Edit apartment", `<form id="aptEditForm"><div class="mb-3"><label class="form-label">Name</label><input class="form-control" name="name" value="${esc(p.name)}" required></div>
+          <div class="mb-3"><label class="form-label">Location</label><input class="form-control" name="location" value="${esc(p.location)}" required></div>
+          <div class="mb-3"><label class="form-label">Category</label><select class="form-select" name="category"><option value="apartment"${p.category === "apartment" ? " selected" : ""}>Apartment building</option><option value="house"${p.category === "house" ? " selected" : ""}>Houses</option></select></div>
+          <div class="mb-3"><label class="form-label">New photo <span class="text-muted">(optional)</span></label><input class="form-control" id="aptEditPhoto" type="file" accept="image/jpeg,image/png,image/webp"></div><button class="btn btn-sage w-100" type="submit">Save changes</button></form>`);
+        new bootstrap.Modal(m).show();
+        onSubmit($("#aptEditForm"), async (v) => {
+          const f = $("#aptEditPhoto").files[0];
+          await api(`/properties/${id}/`, { method: "PATCH", body: { name: v.name, location: v.location, category: v.category, photo: f ? await fileToData(f) : "" } });
+          location.reload();
+        });
+      } else {
+        const rows = p.unit_list.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.type)}</td><td><input class="form-control form-control-sm" type="number" min="0" value="${x.rent}" data-rent="${x.id}" style="width:7rem"></td><td>${x.vacant ? "Vacant" : "Occupied"}</td>
+          <td class="text-nowrap"><button type="button" class="btn btn-sm btn-sage" data-u-save="${x.id}">Save</button> ${x.vacant ? `<button type="button" class="btn btn-sm btn-outline-earth text-danger" data-u-del="${x.id}">Delete</button>` : ""}</td></tr>`).join("");
+        const m = modal("aptModal", `Units · ${esc(p.name)}`, `<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Unit</th><th>Type</th><th>Rent (KES)</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+          <p class="small text-muted">A new rent applies to rent charges you create from now on.</p><hr><h6>Add more units</h6>
+          <form id="addUnitsForm" class="row g-2"><div class="col-5"><input class="form-control" name="type" placeholder="Type, e.g. 1 Bedroom" required></div><div class="col-3"><input class="form-control" type="number" name="count" min="1" placeholder="How many" required></div>
+          <div class="col-4"><input class="form-control" type="number" name="price" min="0" placeholder="Rent" required></div><div class="col-12"><button class="btn btn-sage w-100" type="submit">Add units</button></div></form><p id="unitsMsg" class="small mt-2 mb-0"></p>`);
+        new bootstrap.Modal(m).show();
+        onSubmit($("#addUnitsForm"), async (v) => { await api(`/properties/${id}/units/`, { method: "POST", body: v }); location.reload(); });
+      }
+    });
+    document.addEventListener("click", async (e) => {
+      const sv = e.target.closest("[data-u-save]"), dl = e.target.closest("[data-u-del]"); if (!(sv || dl)) return;
+      try {
+        if (sv) { await api(`/units/${sv.dataset.uSave}/`, { method: "PATCH", body: { rent: $(`[data-rent="${sv.dataset.uSave}"]`).value } }); sv.textContent = "Saved ✓"; }
+        else if (confirm("Delete this unit?")) { await api(`/units/${dl.dataset.uDel}/`, { method: "DELETE" }); location.reload(); }
+      } catch (x) { const m = $("#unitsMsg"); m.textContent = x.message; m.className = "small mt-2 mb-0 text-danger"; }
+    });
+  }
+
+  // ----- tenants: edit details / change unit, move out
+  if (page === "tenantslist") {
+    document.addEventListener("click", async (e) => {
+      const ed = e.target.closest("[data-t-edit]"), out = e.target.closest("[data-t-out]"); if (!(ed || out)) return;
+      const id = +(ed || out).dataset[ed ? "tEdit" : "tOut"];
+      if (out) {
+        if (!confirm("Move this tenant out? Their account is switched off and the unit becomes vacant. Their payment history is kept.")) return;
+        try { const r = await api(`/tenants/${id}/move-out/`, { method: "POST" }); flash(esc(r.detail)); setTimeout(() => location.reload(), 1500); } catch (x) { flash(esc(x.message), false); }
+        return;
+      }
+      const [td, props] = await Promise.all([api("/tenants/"), api("/properties/")]);
+      const t = td.tenants.find((x) => x.id === id); if (!t) return;
+      const units = props.flatMap((q) => q.unit_list.filter((u) => u.vacant).map((u) => ({ ...u, prop: q.name })));
+      $("#tenantEditModal")?.remove();
+      const m = modal("tenantEditModal", "Edit tenant", `<form id="tenantEditForm"><div class="mb-3"><label class="form-label">Full name</label><input class="form-control" name="name" value="${esc(t.name)}" required></div>
+        <div class="mb-3"><label class="form-label">Mobile</label><input class="form-control" name="phone" value="${esc(t.phone)}"></div>
+        <div class="mb-3"><label class="form-label">Unit</label><select class="form-select" name="unit"><option value="">Keep ${esc(t.unit || "current unit")} (${esc(t.property)})</option>${units.map((u) => `<option value="${u.id}">${esc(u.prop)} · ${esc(u.name)} (${esc(u.type)}) · ${money(u.rent)}</option>`).join("")}</select></div>
+        <button class="btn btn-sage w-100" type="submit">Save changes</button></form>`);
+      new bootstrap.Modal(m).show();
+      onSubmit($("#tenantEditForm"), async (v) => { await api(`/tenants/${id}/`, { method: "PATCH", body: v }); location.reload(); });
+    });
+  }
+
+  // ----- requests: extension + relocation cards for landlords and managers (approve / deny)
+  const REQ_BADGE = { pending: ["badge-pending", "Needs your decision"], approved: ["badge-approved", "Approved"], denied: ["badge-denied", "Denied"] };
+  const MOVE = { "another-unit": "Another unit here", "another-property": "Another property", "moving-out": "Moving out" };
+  const decideBtns = (kind, x) => (x.status === "pending" ? `<div class="d-flex gap-2"><button class="btn btn-outline-clay btn-sm" data-kind="${kind}" data-decide="denied" data-id="${x.id}">Deny</button><button class="btn btn-sage btn-sm" data-kind="${kind}" data-decide="approved" data-id="${x.id}">Approve</button></div>` : "");
+  const reqHead = (x, sub) => `<div class="ext-head"><div class="ext-who"><span class="unit-badge unit-pill">${esc(x.unit)}</span><div class="tenant-name"><b>${esc(x.tenant)}</b><span>${esc(x.property)} · ${sub}</span></div></div><span class="status-badge ${REQ_BADGE[x.status][0]}">${REQ_BADGE[x.status][1]}</span></div>`;
+  const extCard = (x) => `<article class="card-ext ${x.status === "pending" ? "pending-highlight" : ""}" data-status="${x.status}">${reqHead(x, "Rent extension")}
+    <div class="ext-facts"><div class="fact-cell"><small>Monthly Rent</small><b>${money(x.rent)}</b></div><div class="fact-cell"><small>Standard Due Date</small><b>${fmt(x.due, true)}</b></div>
+    <div class="fact-cell"><small>Requested Date</small><b class="highlight-date">${fmt(x.new_due, true)} (+${x.extra_days} days)</b></div><div class="fact-cell"><small>Payment Plan</small><b>${x.plan === "split" ? "Split payment" : "Full on new date"}</b></div></div>
+    <div class="ext-note"><i class="bi bi-chat-left-quote"></i><b>Reason:</b> ${esc(x.reason || "—")}${x.notes ? `<div class="mt-1 ps-3 text-secondary">“${esc(x.notes)}”</div>` : ""}</div>
+    <div class="ext-actions"><span class="small text-muted">Submitted ${fmt(x.created, true)} · Ref: ${esc(x.ref)}</span>${decideBtns("extensions", x)}</div></article>`;
+  const relCard = (x) => `<article class="card-ext ${x.status === "pending" ? "pending-highlight" : ""}" data-status="${x.status}">${reqHead(x, "Relocation request")}
+    <div class="ext-facts"><div class="fact-cell"><small>Type of move</small><b>${esc(MOVE[x.move_type] || x.move_type)}</b></div><div class="fact-cell"><small>Wants to move on</small><b class="highlight-date">${fmt(x.move_date, true)}</b></div>
+    <div class="fact-cell"><small>Preferred unit</small><b>${esc(x.new_unit || "No preference")}</b></div></div>
+    <div class="ext-note"><i class="bi bi-chat-left-quote"></i><b>Notes:</b> ${esc(x.notes || "—")}</div>
+    <div class="ext-actions"><span class="small text-muted">Submitted ${fmt(x.created, true)} · Ref: ${esc(x.ref)}</span>${decideBtns("relocations", x)}</div></article>`;
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-kind][data-decide]"); if (!b) return;
+    b.disabled = true;
+    try { const r = await api(`/${b.dataset.kind}/${b.dataset.id}/`, { method: "PATCH", body: { status: b.dataset.decide } }); flash(esc(r.detail || "Updated.")); setTimeout(() => location.reload(), 1600); }
+    catch (x) { flash(esc(x.message), false); b.disabled = false; }
+  });
+  wrap("extensionrequests", async () => {
+    const list = await api("/relocations/"), anchor = $$("article.card-ext").pop() || $(".toolbar");
+    anchor.insertAdjacentHTML("afterend", `<h2 class="section-heading mt-5 mb-3">Relocation requests</h2>${list.map(relCard).join("") || '<p class="text-muted">No relocation requests.</p>'}`);
+  });
+  wrap("pmrequests", async () => {
+    const [ext, rel] = await Promise.all([api("/extensions/"), api("/relocations/")]);
+    $(".ticket-list").insertAdjacentHTML("afterend", `<h2 class="section-heading mt-5 mb-3">Extension requests</h2>${ext.map(extCard).join("") || '<p class="text-muted">No extension requests.</p>'}
+      <h2 class="section-heading mt-5 mb-3">Relocation requests</h2>${rel.map(relCard).join("") || '<p class="text-muted">No relocation requests.</p>'}`);
+  });
+
+  // ----- relocation (tenant): pick the vacant unit they would like
+  wrap("relocation", async () => {
+    const props = await api("/properties/"), vac = props.flatMap((q) => q.unit_list.filter((u) => u.vacant).map((u) => ({ ...u, prop: q.name })));
+    const form = $(".form-panel form"), first = $("fieldset.step", form); if (!first) return;
+    first.insertAdjacentHTML("afterend", `<div class="step" id="unitPick"><label class="step-label" for="newUnit">Which vacant unit would you like? <span class="opt">Optional</span></label>
+      <select class="form-select" id="newUnit" name="new_unit"><option value="">No preference</option>${vac.map((u) => `<option value="${u.id}">${esc(u.name)} (${esc(u.type)}) · ${money(u.rent)}</option>`).join("")}</select></div>`);
+    const toggle = () => { $("#unitPick").hidden = ($('input[name="move_type"]:checked') || {}).value !== "another-unit"; };
+    $$('input[name="move_type"]', form).forEach((r) => r.addEventListener("change", toggle)); toggle();
+  });
+
+  // ----- record a cash / bank payment (manager page has the form already; landlords get a button)
+  async function wireRecord(modalEl) {
+    const form = $("form", modalEl); if (!form) return;
+    const ts = (await api("/tenants/")).tenants;
+    const sel = $("#tenantSelect", form); sel.name = "tenant";
+    sel.innerHTML = '<option value="" selected disabled>Select a tenant</option>' + ts.map((t) => `<option value="${t.id}">${esc(t.name)} · ${esc(t.unit)} · ${esc(t.property)}</option>`).join("");
+    $("#amount", form).name = "amount"; $("#method", form).name = "method";
+    const d = $("#receivedDate", form); d.name = "date"; d.value = new Date().toISOString().slice(0, 10);
+    onSubmit(form, async (v) => { await api("/payments/record/", { method: "POST", body: v }); closeModal(modalEl); flash("Payment recorded. The tenant's balance and receipts are updated."); setTimeout(() => location.reload(), 1500); });
+  }
+  wrap("pmpaymentreport", async () => { await wireRecord($("#recordModal")); });
+  wrap("paymentreport", async () => {
+    const m = modal("recordModal", "Record a payment", `<form><div class="mb-3"><label class="form-label">Tenant</label><select class="form-select" id="tenantSelect" required></select></div>
+      <div class="row g-2 mb-3"><div class="col-6"><label class="form-label">Amount (KES)</label><input class="form-control" id="amount" type="number" min="1" required></div>
+      <div class="col-6"><label class="form-label">Method</label><select class="form-select" id="method"><option>Cash</option><option>Bank transfer</option><option>M-pesa</option><option>Card</option></select></div></div>
+      <div class="mb-3"><label class="form-label">Date received</label><input class="form-control" id="receivedDate" type="date" required></div><button class="btn btn-sage w-100" type="submit">Save payment</button></form>`);
+    $("main .container").insertAdjacentHTML("afterbegin", '<div class="d-flex justify-content-end mb-3"><button class="btn btn-sage" id="openRecord" type="button"><i class="bi bi-plus-lg"></i> Record payment</button></div>');
+    $("#openRecord").addEventListener("click", () => new bootstrap.Modal(m).show());
+    await wireRecord(m);
+  });
+
+  // ----- receipts as PDF, statement
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-receipt]"); if (b) printReceipt(b.dataset.receipt); });
+  wrap("tenantreceipts", async () => {
+    RC = await api("/tenant/receipts/");
+    $$("details.receipt").forEach((d, i) => { const p = RC.payments[i]; if (p) $(".r-actions", d)?.insertAdjacentHTML("beforeend", `<button type="button" class="btn btn-outline-earth btn-sm ms-2" data-receipt="${p.id}"><i class="bi bi-file-earmark-pdf"></i> Download PDF</button>`); });
+  });
+  H.tenantstatement = async () => {
+    const s = await api("/tenant/statement/");
+    $("#stmtWho").textContent = `${s.tenant} · ${s.unit ? "Unit " + s.unit + ", " + s.property : "no unit assigned"} · Account ${s.ref}`;
+    $("#stmtRows").innerHTML = s.entries.map((x) => `<tr><td>${fmt(x.date, true)}</td><td>${esc(x.desc)}</td><td class="text-end">${x.debit ? money(x.debit) : ""}</td><td class="text-end">${x.credit ? money(x.credit) : ""}</td><td class="text-end fw-semibold">${money(x.balance)}</td></tr>`).join("") || '<tr><td colspan="5" class="text-muted">No activity yet.</td></tr>';
+    $("#stmtBalance").textContent = s.balance > 0 ? `Balance due: ${money(s.balance)}` : s.balance < 0 ? `Credit: ${money(-s.balance)}` : "Fully paid";
+    $("#stmtPrint").addEventListener("click", () => window.print());
+  };
+
+  // ----- messages and alerts
+  H.messages = async () => {
+    const list = $("#contactList"); let cur = null;
+    const draw = async () => {
+      const cs = await api("/messages/");
+      list.innerHTML = cs.map((c) => `<button type="button" class="inbox-contact${cur === c.id ? " active" : ""}" data-c="${c.id}"><span class="avatar-sm">${initials(c.name)}</span><span class="grow"><b>${esc(c.name)}</b><small>${esc(c.role)}${c.last ? " · " + esc(c.last) : ""}</small></span>${c.unread ? `<span class="badge bg-danger rounded-pill">${c.unread}</span>` : ""}</button>`).join("")
+        || '<p class="text-muted p-3">There is no one to message yet. People appear here once they are connected to your properties.</p>';
+      return cs;
+    };
+    const open = async (id, name) => {
+      cur = id; $("#threadTitle").textContent = name; $("#msgForm").hidden = false;
+      const ms = await api(`/messages/?with=${id}`), box = $("#thread");
+      box.innerHTML = ms.map((m) => `<div class="bubble ${m.mine ? "mine" : "theirs"}">${esc(m.body)}<small>${fmt(m.created, true)} ${new Date(m.created).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></div>`).join("") || '<p class="text-muted">No messages yet. Say hello!</p>';
+      box.scrollTop = box.scrollHeight; draw(); refreshBadges();
+    };
+    list.addEventListener("click", (e) => { const b = e.target.closest("[data-c]"); if (b) open(+b.dataset.c, $("b", b).textContent); });
+    onSubmit($("#msgForm"), async (v, f) => { await api("/messages/", { method: "POST", body: { to: cur, body: v.body } }); f.reset(); await open(cur, $("#threadTitle").textContent); });
+    const cs = await draw(), want = new URLSearchParams(location.search).get("to"), c = want && cs.find((x) => x.id == want);
+    if (c) open(c.id, c.name);
+  };
+  H.notifications = async () => {
+    const d = await api("/notifications/");
+    $("#notifList").innerHTML = d.items.map((n) => `<a class="notif${n.read ? "" : " unread"}" href="${esc(n.link || "#")}" data-n="${n.id}"><b>${esc(n.title)}</b>${n.body ? `<span>${esc(n.body)}</span>` : ""}<small>${fmt(n.created, true)} ${new Date(n.created).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></a>`).join("") || '<p class="text-muted p-3">Nothing yet. You will see updates about requests, payments and messages here.</p>';
+    $("#markAll").addEventListener("click", async () => { await api("/notifications/read/", { method: "POST", body: {} }); location.reload(); });
+    $("#notifList").addEventListener("click", (e) => { const a = e.target.closest("[data-n]"); if (a) api("/notifications/read/", { method: "POST", body: { id: a.dataset.n } }); });
+  };
+
+  // ----- admin: audit log
+  wrap("adminhomepage", async () => {
+    const log = await api("/admin/audit/");
+    $("#landlordsSection").insertAdjacentHTML("afterend", `<section class="my-5"><p class="form-kicker mb-1">Activity</p><h2 class="form-title">Audit log</h2><div class="table-responsive"><table class="table"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody>
+      ${log.map((a) => `<tr><td>${fmt(a.when, true)} ${new Date(a.when).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td><td>${esc(a.who)}</td><td>${esc(a.action)}</td><td>${esc(a.target)}</td></tr>`).join("") || '<tr><td colspan="4" class="text-muted">Nothing recorded yet.</td></tr>'}</tbody></table></div></section>`);
+  });
 
   // ================================================== boot
   document.addEventListener("DOMContentLoaded", async () => {

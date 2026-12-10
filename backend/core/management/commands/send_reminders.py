@@ -8,4 +8,4 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         r = send_due_reminders()
-        self.stdout.write(f"Reminders sent: {r['sent']}, failed: {r['failed']}")
+        self.stdout.write(f"Alerts: {r['alerts']}, emails sent: {r['sent']}, emails failed: {r['failed']}, SMS sent: {r['sms']}")

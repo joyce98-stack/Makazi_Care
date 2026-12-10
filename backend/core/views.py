@@ -86,6 +86,21 @@ def session(u):
     return {"token": tok(u), "user": udict(u)}
 
 
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def api_overview(request):
+    return Response({
+        "name": "Makazi Care API",
+        "status": "online",
+        "endpoints": {
+            "login": "/api/auth/login/",
+            "properties": "/api/properties/",
+            "tenants": "/api/tenants/",
+        },
+    })
+
+
 # ------------------------------------------------------------------ auth
 def make_user(d, role, minlen=12, **extra):
     email, pw = (d.get("email") or "").strip().lower(), d.get("password") or ""

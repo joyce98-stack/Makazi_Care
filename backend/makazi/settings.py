@@ -71,18 +71,16 @@ CORS_ALLOW_ALL_ORIGINS = DEBUG
 TIME_ZONE = "Africa/Nairobi"
 USE_TZ = True
 STATIC_URL = "static/"
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-MPESA = {k: os.getenv("MPESA_" + k.upper(), d) for k, d in {
-    "env": "sandbox", "consumer_key": "", "consumer_secret": "",
-    "shortcode": "174379", "passkey": "", "callback_url": ""}.items()}
-
-MPESA_ENV = MPESA["env"]
-MPESA_CONSUMER_KEY = MPESA["consumer_key"]
-MPESA_CONSUMER_SECRET = MPESA["consumer_secret"]
-MPESA_SHORTCODE = 174379
-MPESA_PASSKEY = MPESA["passkey"]
-MPESA_CALLBACK_URL = MPESA["callback_url"]
+MPESA_ENV = os.getenv("MPESA_ENV", "sandbox")
+MPESA_CONSUMER_KEY = os.getenv("MPESA_CONSUMER_KEY", "")
+MPESA_CONSUMER_SECRET = os.getenv("MPESA_CONSUMER_SECRET", "")
+MPESA_SHORTCODE = os.getenv("MPESA_SHORTCODE", "")
+MPESA_PASSKEY = os.getenv("MPESA_PASSKEY", "")
+MPESA_CALLBACK_URL = os.getenv("MPESA_CALLBACK_URL", "")
 
 ADMIN_CODE = os.getenv("ADMIN_CODE", "")
 # Email (invitations, reminders, and password resets)
@@ -93,8 +91,12 @@ EMAIL_TIMEOUT = 20
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", f"Makazi Care <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "Makazi Care <noreply@localhost>")
-if EMAIL_HOST_USER and "EMAIL_BACKEND" not in os.environ:
-    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend"
+    if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+    else "django.core.mail.backends.console.EmailBackend",
+)
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5500")
 REMINDER_DAYS = int(os.getenv("REMINDER_DAYS", "3"))
@@ -104,15 +106,14 @@ PASSWORD_RESET_TIMEOUT = 3600            # reset links expire after one hour
 PUBLIC_API_ORIGIN = os.getenv("PUBLIC_API_ORIGIN", "http://localhost:8000")   # must be HTTPS for live Daraja callbacks
 
 # ---- Safaricom Daraja (C2B PayBill)
-MPESA_ENV = os.getenv("MPESA_ENV", "sandbox")
-MPESA_CONSUMER_KEY = os.getenv("MPESA_CONSUMER_KEY", "")
-MPESA_CONSUMER_SECRET = os.getenv("MPESA_CONSUMER_SECRET", "")
-
-
 # ---- Landlord subscription
 SUBSCRIPTION_PRICE = int(os.getenv("SUBSCRIPTION_PRICE", "1000"))
 TRIAL_DAYS = int(os.getenv("TRIAL_DAYS", "14"))
 GRACE_DAYS = int(os.getenv("GRACE_DAYS", "3"))
-MPESA_SHORTCODE = os.getenv("MPESA_SHORTCODE", "")
-MPESA_PASSKEY = os.getenv("MPESA_PASSKEY", "")
 MPESA_TRANSACTION_TYPE = os.getenv("MPESA_TRANSACTION_TYPE", "CustomerPayBillOnline")
+
+REMINDER_DAYS = int(os.getenv("REMINDER_DAYS", "3"))
+AT_USERNAME = os.getenv("AT_USERNAME", "")
+AT_API_KEY = os.getenv("AT_API_KEY", "")
+AT_SENDER = os.getenv("AT_SENDER", "")
+EMAIL_TIMEOUT = 20

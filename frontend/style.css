@@ -4577,3 +4577,111 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
   #subHistory td, .collection-panel .table thead th { font-size: 0.82rem; }
 }
 
+
+
+/* inbox.css - Messages, Alerts and Statement pages. Load after style.css. */
+.inbox-panel { background: #fff; border: 1px solid var(--line, #E7DFCD); border-radius: 18px; padding: 1.2rem; box-shadow: 0 10px 26px -18px rgba(46, 56, 43, .22); }
+.inbox-title { font: 600 1.15rem "Fraunces", Georgia, serif; color: var(--ink, #2F2720); margin: 0 0 .8rem; }
+
+/* contacts */
+.inbox-list { display: grid; gap: .5rem; }
+.inbox-contact { display: flex; align-items: center; gap: .7rem; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line, #E7DFCD); border-radius: 14px; padding: .7rem .85rem; cursor: pointer; transition: border-color .15s, background .15s; }
+.inbox-contact:hover, .inbox-contact.active { border-color: var(--sage-600, #5A7053); background: var(--sage-100, #E3EADF); }
+.inbox-contact .grow { flex: 1; min-width: 0; }
+.inbox-contact b { display: block; color: var(--ink, #2F2720); }
+.inbox-contact small { display: block; color: var(--muted, #6E6355); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avatar-sm { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--brown-100, #EEE5D5); color: var(--brown-700, #5F4630); font-weight: 700; font-size: .8rem; flex: none; }
+
+/* conversation */
+.thread { height: 22rem; overflow-y: auto; display: flex; flex-direction: column; gap: .5rem; padding: .3rem; }
+.bubble { max-width: 78%; padding: .55rem .8rem; border-radius: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.bubble small { display: block; opacity: .65; font-size: .68rem; margin-top: .2rem; }
+.bubble.mine { align-self: flex-end; background: var(--sage-600, #5A7053); color: #fff; border-bottom-right-radius: 4px; }
+.bubble.theirs { align-self: flex-start; background: var(--cream, #F7F2EA); border: 1px solid var(--line, #E7DFCD); border-bottom-left-radius: 4px; }
+.inbox-compose { display: flex; gap: .6rem; margin-top: .9rem; }
+.inbox-compose textarea { border-radius: 12px; resize: none; }
+
+/* alerts */
+.notif-list { display: grid; gap: .6rem; }
+.notif { display: block; background: #fff; border: 1px solid var(--line, #E7DFCD); border-radius: 14px; padding: .8rem 1rem; text-decoration: none; color: var(--ink, #2F2720); }
+.notif b { display: block; }
+.notif span { display: block; color: var(--muted, #6E6355); margin-top: .1rem; }
+.notif small { display: block; margin-top: .3rem; color: var(--muted, #6E6355); font-size: .75rem; }
+.notif.unread { border-left: 4px solid var(--sage-600, #5A7053); background: var(--sage-100, #E3EADF); }
+.notif:hover { border-color: var(--sage-600, #5A7053); }
+
+@media (max-width: 767.98px) { .thread { height: 16rem; } .bubble { max-width: 90%; } }
+
+
+/* ============NOTIFICATIONS=========== */
+/* notifications.css - styles for notifications.html (Alerts). Load it AFTER style.css. */
+
+.notif-list { display: grid; gap: 0.6rem; }
+
+.notif {
+  display: block; position: relative;
+  background: #fff; border: 1px solid var(--line, #E7DFCD); border-radius: 14px;
+  padding: 0.85rem 1rem 0.85rem 1.1rem; text-decoration: none; color: var(--ink, #2F2720);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.notif:hover { border-color: var(--sage-600, #5A7053); box-shadow: 0 10px 24px -18px rgba(46, 56, 43, 0.4); color: var(--ink, #2F2720); }
+.notif b { display: block; font-weight: 600; }
+.notif span { display: block; margin-top: 0.1rem; color: var(--muted, #6E6355); }
+.notif small { display: block; margin-top: 0.35rem; font-size: 0.75rem; color: var(--muted, #6E6355); }
+
+/* unread: sage bar and tint, plus a small dot */
+.notif.unread { border-left: 4px solid var(--sage-600, #5A7053); background: var(--sage-100, #E3EADF); }
+.notif.unread::after {
+  content: ""; position: absolute; top: 1rem; right: 1rem;
+  width: 9px; height: 9px; border-radius: 50%; background: var(--sage-600, #5A7053);
+}
+
+.notif-list > p { margin: 0; text-align: center; padding: 2rem 1rem; color: var(--muted, #6E6355); }
+#markAll { white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) { .notif { transition: none; } }
+
+
+/*  TENANT STATEMENT*/
+/* tenantstatement.css - styles for tenantstatement.html. Load it AFTER style.css. */
+
+/* ---------- Statement card ---------- */
+.inbox-panel {
+  background: #fff; border: 1px solid var(--line, #E7DFCD); border-radius: 18px;
+  padding: 1.2rem; box-shadow: 0 10px 26px -18px rgba(46, 56, 43, 0.22);
+}
+#stmtWho { color: var(--muted, #6E6355); }
+
+/* ---------- Table ---------- */
+.inbox-panel .table thead th {
+  font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted, #6E6355); border-bottom-color: var(--line, #E7DFCD); white-space: nowrap;
+}
+#stmtRows td { font-variant-numeric: tabular-nums; vertical-align: middle; }
+#stmtRows td:nth-child(3) { color: var(--brown-700, #5F4630); }       /* rent charged */
+#stmtRows td:nth-child(4) { color: var(--sage-800, #3A4A38); }        /* paid */
+
+/* ---------- Balance line ---------- */
+#stmtBalance {
+  display: inline-block; padding: 0.45rem 1rem; border-radius: 999px;
+  background: var(--sage-100, #E3EADF); color: var(--sage-800, #3A4A38);
+}
+#stmtBalance:empty { display: none; }
+
+/* ---------- Small screens ---------- */
+@media (max-width: 575.98px) {
+  #stmtRows td, .inbox-panel .table thead th { font-size: 0.8rem; padding: 0.5rem 0.4rem; }
+}
+
+/* ---------- Printing / "Save as PDF" ---------- */
+@media print {
+  .navbar, .site-footer, .no-print { display: none !important; }
+  body { background: #fff !important; }
+  main.page { padding: 0 !important; }
+  .container { max-width: 100% !important; }
+  .inbox-panel { border: 0; box-shadow: none; padding: 0; }
+  .inbox-panel .table { font-size: 11pt; }
+  .inbox-panel .table th, .inbox-panel .table td { border-bottom: 1px solid #ccc; }
+  #stmtBalance { background: none; border: 1px solid #333; color: #000; }
+  .page-title::before { content: "Makazi Care · "; }
+}
