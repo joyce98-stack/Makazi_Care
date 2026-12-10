@@ -14,4 +14,4 @@ class MakaziUserAdmin(UserAdmin):
 
 
 admin.site.register([m.Property, m.Unit, m.Tenant, m.Invite, m.PaymentSettings, m.RentCharge, m.Payment,
-                     m.ExtensionRequest, m.RelocationRequest, m.MaintenanceRequest])
+                     m.ExtensionRequest, m.RelocationRequest, m.MaintenanceRequest, m.Subscription, m.SubscriptionPayment, m.Notification, m.Message, m.AuditLog])

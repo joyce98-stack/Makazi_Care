@@ -4,11 +4,15 @@ import math
 import re
 import smtplib
 import socket
-from datetime import date, timedelta
+import base64
+import uuid
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.contrib.auth import authenticate
+from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.db import transaction
@@ -210,7 +214,7 @@ def properties(request):
         check_capacity(u, sum(int(t.get("count") or 0) for t in types))
         with transaction.atomic():
             p = Property.objects.create(owner=u, name=d["name"].strip(), location=d["location"].strip(),
-                                        category=d.get("category", "apartment"), photo=(d.get("photo") or "")[:2_000_000])
+                                        category=d.get("category", "apartment"), photo=save_photo(d.get("photo")))
             n = 0
             for t in types:
                 count, price = int(t.get("count") or 0), num(t.get("price"), "price")
@@ -218,13 +222,14 @@ def properties(request):
                 for _ in range(count):
                     n += 1
                     Unit.objects.create(property=p, house_type=t["type"], rent=price, name=("H" if p.category == "house" else "U") + str(n))
+        audit(u, "Added property", p.name)
         return Response(prop_dict(property_qs(u).get(pk=p.pk)), status=201)
     return Response([prop_dict(p) for p in property_qs(u)])
 
 
 def tenant_dict(t):
     unit = t.unit
-    return {"id": t.id, "name": t.user.name, "email": t.user.email, "phone": t.user.phone,
+    return {"id": t.id, "user_id": t.user_id, "name": t.user.name, "email": t.user.email, "phone": t.user.phone,
             "unit": unit.name if unit else "", "property": unit.property.name if unit else "", "property_id": unit.property_id if unit else None,
             "rent": float(unit.rent) if unit else 0, "since": t.move_in.isoformat(), "ref": t.payment_ref,
             "status": "overdue" if any(c.overdue for c in t.charges.all()) else "paid", "pending": t.user.must_change_password}
@@ -258,7 +263,8 @@ def tenant_home(request):
         "photo": unit.property.photo if unit else "", "unit": unit.name if unit else "", "house_type": unit.house_type if unit else "",
         "move_in": t.move_in.isoformat() if t else "", "rent": float(unit.rent) if unit else 0,
         "due_date": charge.due_date.isoformat() if charge else "", "balance": float(charge.outstanding) if charge else 0,
-        "manager": mgr.name if mgr else "", "manager_email": mgr.email if mgr else "",
+        "manager": mgr.name if mgr else "", "manager_email": mgr.email if mgr else "", "manager_phone": mgr.phone if mgr else "", "manager_id": mgr.id if mgr else None,
+        "landlord": unit.property.owner.name if unit else "", "landlord_id": unit.property.owner_id if unit else None, "landlord_email": unit.property.owner.email if unit else "", "landlord_phone": unit.property.owner.phone if unit else "",
         "shortcode": ps.shortcode if ps else "", "bank_name": ps.bank_name if ps else "",
         "bank_account_name": ps.bank_account_name if ps else "", "bank_account_number": ps.bank_account_number if ps else ""})
 
@@ -309,9 +315,10 @@ def invites(request):
                           "created": i.created.isoformat(), "properties": [{"name": p.name, "units": p.units.count()} for p in i.properties.all()]} for i in qs])
     need(u, *STAFF)
     if not (d.get("name") or "").strip() or not (d.get("email") or "").strip(): raise Bad("Name and email are required.")
-    if User.objects.filter(email__iexact=d["email"].strip()).exists(): raise Bad("An account with this email already exists.")
+    if User.objects.filter(email__iexact=d["email"].strip(), is_active=True).exists(): raise Bad("An account with this email already exists.")
     base = dict(invited_by=u, name=d["name"].strip(), email=d["email"].strip().lower(), phone=d.get("phone", ""))
     if d.get("role") == "tenant":
+        need_scope(u, "full")
         unit = Unit.objects.filter(pk=d.get("unit"), property__in=props_for(u)).first()
         if not unit: raise Bad("Choose a unit.")
         try:
@@ -506,6 +513,8 @@ def c2b_confirmation(request, token):
                     c.paid += take; c.save(); left -= take; first = first or c
             Payment.objects.create(tenant=t, charge=first, amount=Decimal(str(d.get("TransAmount", 0))), receipt=trans,
                                    payer_phone=str(d.get("MSISDN", ""))[:20])
+        notify([t.user], "Payment received", f"KES {Decimal(str(d.get('TransAmount', 0))):,.0f} · receipt {trans}", "tenantreceipts.html")
+        notify([ps.landlord], f"Payment from {t.user.name}", f"KES {Decimal(str(d.get('TransAmount', 0))):,.0f} · {trans}", "paymentreport.html")
     return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
 
 
@@ -570,6 +579,7 @@ def base(r):
 
 def decide(request, model, pk, ok_value):
     need(request.user, *STAFF)
+    need_scope(request.user, *((("full", "maintenance")) if model is MaintenanceRequest else (("full",))))
     r = req_scope(model, request.user).filter(pk=pk).first()
     if not r: raise Bad("Request not found.")
     if request.data.get("status") not in ok_value: raise Bad("Invalid status.")
@@ -588,6 +598,7 @@ def extensions(request):
         due = c.due_date if c else timezone.localdate()
         e = ExtensionRequest.objects.create(tenant=t, charge=c, extra_days=days, new_due_date=due + timedelta(days=days),
                                         plan=request.data.get("plan", "full"), reason=request.data.get("reason", "")[:60], notes=request.data.get("notes", "")[:300])
+        notify(staff_of(t), f"Extension request from {u.name}", f"{days} extra days · {t.unit.name if t.unit else ''}", "extensionrequests.html")
         return Response({"detail": "Extension request sent.", "ref": f"EXT-{e.created:%y%m}-{t.unit.name if t.unit else e.pk}"}, status=201)
     out = []
     for r in req_scope(ExtensionRequest, u):
@@ -605,6 +616,8 @@ def extensions(request):
 def extension_decide(request, pk):
     r = decide(request, ExtensionRequest, pk, ("approved", "denied"))
     r.status = request.data["status"]; r.save()
+    notify([r.tenant.user], f"Extension request {r.get_status_display().lower()}", f"New due date: {r.new_due_date:%d %b %Y}" if r.status == "approved" else "", "tenanthomepage.html")
+    audit(request.user, f"Extension {r.status}", r.tenant.user.name)
     if r.status == "approved" and r.charge:
         r.charge.due_date = r.new_due_date; r.charge.reminded_at = None; r.charge.save()
     return Response({"detail": "Updated."})
@@ -616,10 +629,12 @@ def relocations(request):
     if request.method == "POST":
         need(u, "tenant")
         d = request.data
-        rq = RelocationRequest.objects.create(tenant=Tenant.objects.get(user=u), move_type=d.get("move_type", "another-unit"),
+        nu = Unit.objects.filter(pk=d.get("new_unit") or 0, property__in=props_for(u)).first() if d.get("move_type") == "another-unit" else None
+        rq = RelocationRequest.objects.create(new_unit=nu, tenant=Tenant.objects.get(user=u), move_type=d.get("move_type", "another-unit"),
                                          move_date=day(d.get("move_date"), "move date"), notes=d.get("notes", "")[:500])
+        notify(staff_of(rq.tenant), f"Relocation request from {u.name}", rq.notes[:100], "extensionrequests.html")
         return Response({"detail": "Request sent.", "ref": f"R-{1000 + rq.pk}"}, status=201)
-    return Response([{**base(r), "move_type": r.move_type, "move_date": r.move_date.isoformat(), "notes": r.notes, "ref": f"R-{1000 + r.pk}"}
+    return Response([{**base(r), "move_type": r.move_type, "move_date": r.move_date.isoformat(), "notes": r.notes, "ref": f"R-{1000 + r.pk}", "new_unit": r.new_unit.name if r.new_unit else ""}
                      for r in req_scope(RelocationRequest, u)])
 
 
@@ -627,7 +642,17 @@ def relocations(request):
 def relocation_decide(request, pk):
     r = decide(request, RelocationRequest, pk, ("approved", "denied"))
     r.status = request.data["status"]; r.save()
-    return Response({"detail": "Updated."})
+    msg, t = "Updated.", r.tenant
+    if r.status == "approved":
+        if r.move_type == "moving-out":
+            do_move_out(t, request.user); msg = f"Approved. {t.user.name} has been moved out."
+        elif r.new_unit and not r.new_unit.tenants.exists() and props_for(request.user).filter(pk=r.new_unit.property_id).exists():
+            t.unit = r.new_unit; t.save(); msg = f"Approved. {t.user.name} has been moved to {r.new_unit.name}."
+        else:
+            msg = "Approved. No vacant unit was chosen, so please move the tenant yourself if needed."
+    notify([t.user], f"Relocation request {r.get_status_display().lower()}", msg, "tenanthomepage.html")
+    audit(request.user, f"Relocation {r.status}", t.user.name)
+    return Response({"detail": msg})
 
 
 def maint_dict(m):
@@ -646,6 +671,7 @@ def maintenance(request):
         m = MaintenanceRequest.objects.create(tenant=Tenant.objects.get(user=u), title=d["title"][:120], description=d.get("description", ""),
                                               category=d.get("category", ""), urgency=d.get("urgency", ""), access_ok=bool(d.get("access_ok")),
                                               phone=d.get("phone", ""), preferred_date=d.get("visit_date", ""), preferred_slot=d.get("visit_slot", ""))
+        notify(staff_of(m.tenant), f"New maintenance request: {m.title}", f"{u.name} · {m.tenant.unit.name if m.tenant.unit else ''}", "pmrequests.html")
         return Response(maint_dict(m), status=201)
     return Response([maint_dict(m) for m in req_scope(MaintenanceRequest, u)])
 
@@ -658,6 +684,7 @@ def maintenance_update(request, pk):
     if d.get("visit_date"): m.visit_date = day(d["visit_date"], "visit date")
     m.visit_slot, m.manager_note = d.get("visit_slot", m.visit_slot), d.get("note", m.manager_note)
     m.save()
+    notify([m.tenant.user], f"{m.code}: {m.get_status_display()}", (f"Visit: {m.visit_date:%d %b} {m.visit_slot}. " if m.visit_date else "") + (m.manager_note or ""), "maintenance.html")
     return Response(maint_dict(m))
 
 
@@ -847,6 +874,7 @@ def subscription_callback(request, secret):
                     sub.paid_until = max(timezone.now(), sub.paid_until or sub.trial_ends) + timedelta(days=30 * pay.months)
                     sub.covered_units = pay.units
                 sub.save()
+            notify([pay.landlord], "Subscription payment received", f"Receipt {pay.receipt}", "subscription.html")
         else:
             pay.status, pay.failure = "failed", str(cb.get("ResultDesc", ""))[:120]; pay.save()
     return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
@@ -906,23 +934,36 @@ def provision(inv, welcome=""):
     """Create (or refresh) the account behind an invitation, then email the login details."""
     pw = temp_password()
     user = User.objects.filter(email__iexact=inv.email).first()
-    if user and not user.must_change_password:
+    if user and user.is_active and not user.must_change_password:
         raise Bad("This person already has an account.")
     if user:
-        user.set_password(pw); user.save()
+        user.set_password(pw); user.must_change_password = True; user.is_active = True; user.save()
+        if inv.role == "tenant":
+            if inv.unit and inv.unit.tenants.exclude(user=user).exists(): raise Bad("That unit is now occupied.")
+            Tenant.objects.update_or_create(user=user, defaults={"unit": inv.unit, "moved_out": None, "move_in": timezone.localdate()})
+        else:
+            user.manager_scope = inv.scope; user.save()
+            for p in inv.properties.all(): p.managers.add(user)
     else:
         if inv.unit and inv.unit.tenants.exists(): raise Bad("That unit is now occupied.")
-        user = User.objects.create_user(inv.email.lower(), pw, name=inv.name, role=inv.role, phone=inv.phone, must_change_password=True)
+        user = User.objects.create_user(inv.email.lower(), pw, name=inv.name, role=inv.role, phone=inv.phone, must_change_password=True,
+                                 manager_scope=inv.scope if inv.role == "manager" else "full")
         if inv.role == "tenant": Tenant.objects.create(user=user, unit=inv.unit)
         else:
             for p in inv.properties.all(): p.managers.add(user)
     where = f"unit {inv.unit.name} at {inv.unit.property.name}" if inv.unit else ", ".join(x.name for x in inv.properties.all())
-    return deliver(user, pw, inv.invited_by.name, where, welcome)
+    contact = ""
+    if inv.role == "tenant" and inv.unit:
+        pm = inv.unit.property.managers.first()
+        who = pm or inv.unit.property.owner
+        contact = f"Your {'property manager' if pm else 'landlord'} is {who.name} ({who.email}{', ' + who.phone if who.phone else ''}). You can message them inside Makazi Care."
+    return deliver(user, pw, inv.invited_by.name, where, (welcome + "\n\n" if welcome else "") + contact)
 
 
 @api_view(["POST"])
 def tenant_resend(request, pk):
     need(request.user, "landlord", "manager")
+    need_scope(request.user, "full")
     t = tenants_for(request.user).filter(pk=pk).first()
     if not t: raise Bad("Tenant not found.")
     if not t.user.must_change_password: raise Bad("This tenant has already chosen their own password. Use Forgot password if they cannot sign in.")
@@ -940,5 +981,290 @@ def change_password(request):
     if new == d.get("currentPassword"): raise Bad("Choose a password different from the temporary one.")
     u.set_password(new); u.must_change_password = False; u.save()
     Token.objects.filter(user=u).delete()
+    for inv in Invite.objects.filter(email__iexact=u.email, accepted=False):
+        notify([inv.invited_by], f"{u.name} has signed in", "Their account is now active.", "tenantslist.html" if u.role == "tenant" else "propertymanagerlist.html")
     Invite.objects.filter(email__iexact=u.email, accepted=False).update(accepted=True)
     return Response(session(u))
+
+
+# ================================================================== helpers: notifications, audit, scopes, photos, move-out
+def staff_of(tenant):
+    """The landlord and property managers responsible for a tenant."""
+    if not tenant or not tenant.unit: return []
+    return [tenant.unit.property.owner] + list(tenant.unit.property.managers.all())
+
+
+def notify(users, title, body="", link=""):
+    """In-app notification. Never lets a notification problem break the real action."""
+    try:
+        seen = set()
+        for u in users:
+            if u and u.pk not in seen:
+                seen.add(u.pk)
+                Notification.objects.create(user=u, title=str(title)[:160], body=str(body or ""), link=link[:120])
+    except Exception:
+        logging.getLogger(__name__).exception("Could not create notification")
+
+
+def audit(user, action, target=""):
+    try:
+        AuditLog.objects.create(actor=user if getattr(user, "pk", None) else None, actor_name=getattr(user, "name", "") or "system",
+                                action=str(action)[:80], target=str(target)[:200])
+    except Exception:
+        logging.getLogger(__name__).exception("Could not write audit log")
+
+
+def need_scope(u, *scopes):
+    """Property managers can be limited (full / maintenance / inspections)."""
+    if u.role == "manager" and u.manager_scope not in scopes:
+        raise PermissionDenied("Your manager permissions do not allow this action.")
+
+
+def save_photo(raw):
+    """Keep uploaded photos as files in backend/media, not inside the database. Plain URLs are kept as they are."""
+    raw = (raw or "").strip()
+    if not raw.startswith("data:image/"):
+        return raw[:500]
+    try:
+        head, b64 = raw.split(",", 1)
+        ext = {"jpeg": "jpg", "jpg": "jpg", "png": "png", "webp": "webp"}[head.split("/")[1].split(";")[0].lower()]
+        data = base64.b64decode(b64)
+    except Exception:
+        raise Bad("That image could not be read. Use a JPG, PNG or WebP photo.")
+    if len(data) > 1_500_000: raise Bad("Photo is too large (max 1.5 MB).")
+    store = FileSystemStorage(location=str(settings.BASE_DIR / "media"), base_url="/media/")
+    return store.url(store.save(f"properties/{uuid.uuid4().hex}.{ext}", ContentFile(data)))
+
+
+def do_move_out(t, actor):
+    """End a tenancy: free the unit and switch off the account (their history stays)."""
+    t.moved_out, t.unit = timezone.localdate(), None
+    t.save()
+    t.user.is_active = False; t.user.save()
+    Token.objects.filter(user=t.user).delete()
+    audit(actor, "Moved out tenant", t.user.name)
+
+
+# ================================================================== notifications and messages
+@api_view(["GET"])
+def notifications(request):
+    u = request.user
+    out = {"unread": u.notifications.filter(read=False).count(), "messages": u.received_messages.filter(read=False).count()}
+    if not request.GET.get("count"):
+        out["items"] = [{"id": n.id, "title": n.title, "body": n.body, "link": n.link, "read": n.read, "created": n.created.isoformat()} for n in u.notifications.all()[:40]]
+    return Response(out)
+
+
+@api_view(["POST"])
+def notifications_read(request):
+    qs = request.user.notifications.filter(read=False)
+    if request.data.get("id"): qs = qs.filter(pk=request.data["id"])
+    qs.update(read=True)
+    return Response({"detail": "ok"})
+
+
+def contacts_for(u):
+    """People this user may message: those connected through the same properties."""
+    out = {}
+    def add(x, label):
+        if x and x.pk != u.pk and x.is_active: out[x.pk] = {"id": x.pk, "name": x.name, "role": label, "email": x.email}
+    if u.role == "tenant":
+        t = Tenant.objects.filter(user=u).select_related("unit__property__owner").first()
+        if t and t.unit:
+            add(t.unit.property.owner, "Landlord")
+            for m in t.unit.property.managers.all(): add(m, "Property manager")
+    elif u.role in ("landlord", "manager"):
+        for p in props_for(u).select_related("owner").prefetch_related("managers"):
+            add(p.owner, "Landlord")
+            for m in p.managers.all(): add(m, "Property manager")
+        for t in tenants_for(u): add(t.user, "Tenant")
+    return list(out.values())
+
+
+@api_view(["GET"])
+def contacts(request):
+    return Response(contacts_for(request.user))
+
+
+@api_view(["GET", "POST"])
+def messages(request):
+    u = request.user
+    allowed = {c["id"]: c for c in contacts_for(u)}
+    if request.method == "POST":
+        to, body = int(request.data.get("to") or 0), (request.data.get("body") or "").strip()
+        if to not in allowed: raise Bad("You can only message people connected to your properties.")
+        if not body: raise Bad("Write a message first.")
+        m = Message.objects.create(sender=u, recipient_id=to, body=body[:2000])
+        return Response({"id": m.id}, status=201)
+    other = request.GET.get("with")
+    if other:
+        other = int(other)
+        if other not in allowed: raise Bad("You cannot message this person.")
+        qs = Message.objects.filter(Q(sender=u, recipient_id=other) | Q(sender_id=other, recipient=u)).order_by("created")
+        Message.objects.filter(sender_id=other, recipient=u, read=False).update(read=True)
+        return Response([{"id": m.id, "mine": m.sender_id == u.pk, "body": m.body, "created": m.created.isoformat()} for m in qs[:200]])
+    out = []
+    for c in allowed.values():
+        both = Message.objects.filter(Q(sender=u, recipient_id=c["id"]) | Q(sender_id=c["id"], recipient=u))
+        last = both.order_by("-created").first()
+        out.append({**c, "last": last.body[:70] if last else "", "last_at": last.created.isoformat() if last else "",
+                    "unread": Message.objects.filter(sender_id=c["id"], recipient=u, read=False).count()})
+    out.sort(key=lambda c: c["last_at"], reverse=True)
+    return Response(out)
+
+
+# ================================================================== password reset by admin / landlord / manager
+def can_manage(actor, target):
+    if target.pk == actor.pk or target.role == "admin": return False
+    if actor.role == "admin": return True
+    if target.role == "tenant" and actor.role in ("landlord", "manager"):
+        return tenants_for(actor).filter(user=target).exists()
+    if target.role == "manager" and actor.role == "landlord":
+        return target.managed_properties.filter(owner=actor).exists()
+    return False
+
+
+@api_view(["POST"])
+def reset_user_password(request, pk):
+    """For people who cannot get the reset email: a temporary password is shown on screen (and emailed if possible)."""
+    actor = request.user
+    need(actor, "landlord", "manager", "admin"); need_scope(actor, "full")
+    target = User.objects.filter(pk=pk).first()
+    if not target or not can_manage(actor, target): raise Bad("You cannot reset this person's password.")
+    pw = temp_password()
+    target.set_password(pw); target.must_change_password = True; target.is_active = True; target.save()
+    Token.objects.filter(user=target).delete()
+    body = (f"Hello {target.name},\n\n{actor.name} has reset your Makazi Care password.\n\nSign in here: {settings.FRONTEND_URL}/authpage.html\n"
+            f"Email: {target.email}\nTemporary password: {pw}\n\nYou will be asked to choose your own password when you sign in.\n\nMakazi Care")
+    emailed, reason = (try_send("Your Makazi Care password was reset", body, target.email) if real_email() else (False, "email is not set up on the server yet"))
+    audit(actor, "Reset password", target.name)
+    return Response({"emailed": emailed, "reason": reason, "email": target.email, "name": target.name, "temp_password": pw, "login": f"{settings.FRONTEND_URL}/authpage.html"})
+
+
+# ================================================================== edit / delete: properties, units, tenants
+@api_view(["PATCH", "DELETE"])
+def property_detail(request, pk):
+    u = request.user; need(u, "landlord")
+    p = Property.objects.filter(pk=pk, owner=u).first()
+    if not p: raise Bad("Property not found.")
+    if request.method == "DELETE":
+        if Tenant.objects.filter(unit__property=p).exists(): raise Bad("Move out all tenants before deleting this property.")
+        name = p.name; p.delete(); audit(u, "Deleted property", name)
+        return Response({"detail": "Property deleted."})
+    d = request.data
+    for f in ("name", "location"):
+        if f in d:
+            v = (d[f] or "").strip()
+            if not v: raise Bad(f"{f.title()} cannot be empty.")
+            setattr(p, f, v)
+    if d.get("category") in ("apartment", "house"): p.category = d["category"]
+    if d.get("photo"): p.photo = save_photo(d["photo"])
+    p.save(); audit(u, "Edited property", p.name)
+    return Response(prop_dict(property_qs(u).get(pk=p.pk)))
+
+
+@api_view(["POST"])
+def property_add_units(request, pk):
+    u = request.user; need(u, "landlord"); ensure_active(u)
+    p = Property.objects.filter(pk=pk, owner=u).first()
+    if not p: raise Bad("Property not found.")
+    d = request.data
+    count, price = int(d.get("count") or 0), num(d.get("price"), "price")
+    if not 1 <= count <= 500 or not (d.get("type") or "").strip(): raise Bad("Enter a house type and a number of units between 1 and 500.")
+    check_capacity(u, count)
+    start = p.units.count()
+    for i in range(1, count + 1):
+        Unit.objects.create(property=p, house_type=d["type"].strip(), rent=price, name=("H" if p.category == "house" else "U") + str(start + i))
+    audit(u, "Added units", f"{count} to {p.name}")
+    return Response({"detail": f"{count} unit(s) added."}, status=201)
+
+
+@api_view(["PATCH", "DELETE"])
+def unit_detail(request, pk):
+    u = request.user; need(u, "landlord")
+    x = Unit.objects.filter(pk=pk, property__owner=u).first()
+    if not x: raise Bad("Unit not found.")
+    if request.method == "DELETE":
+        if x.tenants.exists(): raise Bad("This unit has a tenant. Move them out first.")
+        label = str(x); x.delete(); audit(u, "Deleted unit", label)
+        return Response({"detail": "Unit deleted."})
+    d = request.data
+    if "rent" in d: x.rent = num(d["rent"], "rent")
+    if (d.get("name") or "").strip(): x.name = d["name"].strip()
+    if "house_type" in d: x.house_type = (d["house_type"] or "")[:40]
+    x.save(); audit(u, "Edited unit", str(x))
+    return Response({"detail": "Unit updated. New rent applies to charges you create from now on."})
+
+
+@api_view(["PATCH"])
+def tenant_detail(request, pk):
+    u = request.user; need(u, "landlord", "manager"); need_scope(u, "full")
+    t = tenants_for(u).filter(pk=pk).first()
+    if not t: raise Bad("Tenant not found.")
+    d = request.data
+    if (d.get("name") or "").strip(): t.user.name = d["name"].strip()
+    if "phone" in d: t.user.phone = (d["phone"] or "")[:20]
+    t.user.save()
+    if d.get("unit") and int(d["unit"]) != (t.unit_id or 0):
+        nu = Unit.objects.filter(pk=d["unit"], property__in=props_for(u)).first()
+        if not nu: raise Bad("Choose a unit in your properties.")
+        if nu.tenants.exists(): raise Bad("That unit is occupied.")
+        t.unit = nu; t.save()
+    audit(u, "Edited tenant", t.user.name)
+    return Response({"detail": "Tenant updated."})
+
+
+@api_view(["POST"])
+def tenant_moveout(request, pk):
+    u = request.user; need(u, "landlord", "manager"); need_scope(u, "full")
+    t = tenants_for(u).filter(pk=pk).first()
+    if not t: raise Bad("Tenant not found.")
+    do_move_out(t, u)
+    return Response({"detail": f"{t.user.name} has been moved out. Their payment history is kept."})
+
+
+# ================================================================== record a cash / bank payment, statement, audit log
+@api_view(["POST"])
+def record_payment(request):
+    u = request.user; need(u, "landlord", "manager"); need_scope(u, "full")
+    d = request.data
+    t = tenants_for(u).filter(pk=d.get("tenant") or 0).first()
+    if not t: raise Bad("Choose a tenant.")
+    amount = num(d.get("amount"))
+    if amount <= 0: raise Bad("Enter the amount received.")
+    method = {"cash": "cash", "bank transfer": "bank", "bank": "bank", "m-pesa": "mpesa", "mpesa": "mpesa", "card": "card"}.get((d.get("method") or "cash").strip().lower(), "other")
+    paid_at = timezone.now()
+    if d.get("date"): paid_at = timezone.make_aware(datetime.combine(day(d["date"], "date received"), time(12, 0)))
+    receipt, left, first = "REC-" + uuid.uuid4().hex[:10].upper(), amount, None
+    with transaction.atomic():
+        for c in t.charges.select_for_update().order_by("year", "month"):
+            if left <= 0: break
+            take = min(left, c.outstanding)
+            if take > 0:
+                c.paid += take; c.save(); left -= take; first = first or c
+        Payment.objects.create(tenant=t, charge=first, amount=amount, method=method, receipt=receipt, paid_at=paid_at)
+    notify([t.user], "Payment recorded", f"KES {amount:,.0f} received ({method}). Receipt {receipt}", "tenantreceipts.html")
+    audit(u, "Recorded payment", f"{t.user.name} · KES {amount:,.0f} · {receipt}")
+    return Response({"receipt": receipt}, status=201)
+
+
+@api_view(["GET"])
+def tenant_statement(request):
+    need(request.user, "tenant")
+    t = Tenant.objects.filter(user=request.user).select_related("unit__property").first()
+    ev = []
+    if t:
+        for c in t.charges.all(): ev.append({"date": c.due_date.isoformat(), "kind": "charge", "desc": f"Rent {calendar.month_name[c.month]} {c.year}", "debit": float(c.amount), "credit": 0.0})
+        for p in t.payments.all(): ev.append({"date": p.paid_at.date().isoformat(), "kind": "payment", "desc": f"Payment {p.receipt} ({p.method})", "debit": 0.0, "credit": float(p.amount)})
+    ev.sort(key=lambda e: (e["date"], e["kind"] != "charge"))
+    bal = 0.0
+    for e in ev:
+        bal += e["debit"] - e["credit"]; e["balance"] = round(bal, 2)
+    return Response({"tenant": request.user.name, "unit": t.unit.name if t and t.unit else "", "property": t.unit.property.name if t and t.unit else "",
+                     "ref": t.payment_ref if t else "", "entries": ev, "balance": round(bal, 2)})
+
+
+@api_view(["GET"])
+def admin_audit(request):
+    need(request.user, "admin")
+    return Response([{"when": a.created.isoformat(), "who": a.actor_name, "action": a.action, "target": a.target} for a in AuditLog.objects.all()[:100]])

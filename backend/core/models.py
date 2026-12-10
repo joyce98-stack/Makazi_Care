@@ -48,7 +48,8 @@ class User(AbstractUser):
     skills = models.JSONField(default=list, blank=True)
     property_types = models.JSONField(default=list, blank=True)
     listed = models.BooleanField(default=False)
-    must_change_password = models.BooleanField(default=False)    # True while they still use the temporary password
+    must_change_password = models.BooleanField(default=False)
+    manager_scope = models.CharField(max_length=12, default="full")     # full / maintenance / inspections (property managers)    # True while they still use the temporary password
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["name"]
@@ -82,6 +83,7 @@ class Tenant(models.Model):
     unit = models.ForeignKey(Unit, null=True, blank=True, on_delete=models.SET_NULL, related_name="tenants")
     move_in = models.DateField(default=timezone.localdate)
     payment_ref = models.CharField(max_length=12, unique=True, default=new_ref)
+    moved_out = models.DateField(null=True, blank=True)
 
     def __str__(self): return self.user.name
 
@@ -161,6 +163,7 @@ class RelocationRequest(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="relocations")
     move_type = models.CharField(max_length=20)
     move_date = models.DateField()
+    new_unit = models.ForeignKey(Unit, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     notes = models.TextField(blank=True)
     status = models.CharField(max_length=10, choices=STATUS, default="pending")
     created = models.DateTimeField(auto_now_add=True)
@@ -210,6 +213,37 @@ class SubscriptionPayment(models.Model):
     receipt = models.CharField(max_length=30, blank=True)
     status = models.CharField(max_length=8, choices=STATUS, default="pending")
     failure = models.CharField(max_length=120, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta: ordering = ["-created"]
+
+
+class Notification(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
+    title = models.CharField(max_length=160)
+    body = models.TextField(blank=True)
+    link = models.CharField(max_length=120, blank=True)
+    read = models.BooleanField(default=False)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta: ordering = ["-created"]
+
+
+class Message(models.Model):
+    sender = models.ForeignKey(User, on_delete=models.CASCADE, related_name="sent_messages")
+    recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name="received_messages")
+    body = models.TextField()
+    read = models.BooleanField(default=False)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta: ordering = ["created"]
+
+
+class AuditLog(models.Model):
+    actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    actor_name = models.CharField(max_length=120, blank=True)
+    action = models.CharField(max_length=80)
+    target = models.CharField(max_length=200, blank=True)
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta: ordering = ["-created"]
