@@ -928,6 +928,23 @@
     $("#notifList").addEventListener("click", (e) => { const a = e.target.closest("[data-n]"); if (a) api("/notifications/read/", { method: "POST", body: { id: a.dataset.n } }); });
   };
 
+  // ----- admin: email status + test button
+  wrap("adminhomepage", async () => {
+    const e = await api("/admin/email/");
+    $("#landlordsSection").insertAdjacentHTML("beforebegin", `<section class="my-5" id="emailPanel"><p class="form-kicker mb-1">System</p><h2 class="form-title">Email sending</h2>
+      <p class="mb-2" id="emailState"></p><button class="btn btn-sage btn-sm" id="emailTest" type="button"><i class="bi bi-envelope-check me-1"></i>Send me a test email</button><p class="small mt-3 mb-0" id="emailResult" role="status"></p></section>`);
+    const show = (d) => {
+      $("#emailState").innerHTML = d.configured ? `<span class="status-badge badge-active">Set up</span> Sending from <b>${esc(d.user)}</b> through ${esc(d.host)}:${esc(d.port)}. Links in emails open <b>${esc(d.frontend_url)}</b>.`
+        : '<span class="status-badge badge-pending">Not set up</span> Emails are not being sent. Add <code>EMAIL_HOST_USER</code> and <code>EMAIL_HOST_PASSWORD</code> to <code>backend/.env</code> and restart the server. Until then, login details are shown on screen.';
+    };
+    show(e);
+    $("#emailTest").addEventListener("click", async (ev) => {
+      const b = ev.currentTarget, out = $("#emailResult"); b.disabled = true; out.className = "small mt-3 mb-0"; out.textContent = "Sending…";
+      try { const d = await api("/admin/email/", { method: "POST" }); show(d); out.className = "small mt-3 mb-0 " + (d.ok ? "text-success" : "text-danger"); out.textContent = d.ok ? `Test email sent to ${d.sent_to}. Check the inbox and spam folder.` : `Not sent: ${d.reason}`; }
+      catch (x) { out.className = "small mt-3 mb-0 text-danger"; out.textContent = x.message; } finally { b.disabled = false; }
+    });
+  });
+
   // ----- admin: audit log
   wrap("adminhomepage", async () => {
     const log = await api("/admin/audit/");

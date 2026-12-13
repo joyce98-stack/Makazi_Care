@@ -86,21 +86,6 @@ def session(u):
     return {"token": tok(u), "user": udict(u)}
 
 
-@api_view(["GET"])
-@permission_classes([AllowAny])
-@authentication_classes([])
-def api_overview(request):
-    return Response({
-        "name": "Makazi Care API",
-        "status": "online",
-        "endpoints": {
-            "login": "/api/auth/login/",
-            "properties": "/api/properties/",
-            "tenants": "/api/tenants/",
-        },
-    })
-
-
 # ------------------------------------------------------------------ auth
 def make_user(d, role, minlen=12, **extra):
     email, pw = (d.get("email") or "").strip().lower(), d.get("password") or ""
@@ -116,9 +101,16 @@ def make_user(d, role, minlen=12, **extra):
 @authentication_classes([])
 def login(request):
     d = request.data
-    u = authenticate(request, username=(d.get("email") or "").strip().lower(), password=d.get("password") or "")
-    if not u or (d.get("role") and u.role != d["role"]):
-        raise Bad("Invalid email, password or portal.")
+    email, pw = (d.get("email") or "").strip().lower(), d.get("password") or ""
+    labels = {"landlord": "Landlord", "manager": "Property manager", "tenant": "Tenant", "admin": "System admin"}
+    u = authenticate(request, username=email, password=pw)
+    if not u:
+        old = User.objects.filter(email__iexact=email).first()
+        if old and not old.is_active and old.check_password(pw):      # only said once the password is right
+            raise Bad("This account has been switched off. Please contact your landlord or property manager.")
+        raise Bad("Invalid email or password. Check both, or ask your landlord or administrator to reset your password.")
+    if d.get("role") and u.role != d["role"]:                          # the password was right, so it is safe to say which portal
+        raise Bad(f"This is a {labels.get(u.role, u.role)} account. Choose the \u201c{labels.get(u.role, u.role)}\u201d portal and sign in again.")
     return Response(session(u))
 
 
@@ -170,16 +162,17 @@ def me(request):
 @authentication_classes([])
 def forgot(request):
     u = User.objects.filter(email__iexact=(request.data.get("email") or "").strip()).first()
+    if not real_email():
+        if u:                                              # development: the link prints in the Django terminal
+            link = f"{settings.FRONTEND_URL}/password-reset.html?uid={urlsafe_base64_encode(force_bytes(u.pk))}&token={default_token_generator.make_token(u)}"
+            send_mail("Reset your Makazi Care password", f"Reset link: {link}", None, [u.email])
+        raise Bad("Email is not set up on this server yet, so a reset link cannot be sent. Please ask your landlord or administrator to reset your password for you.")
     if u:
         link = f"{settings.FRONTEND_URL}/password-reset.html?uid={urlsafe_base64_encode(force_bytes(u.pk))}&token={default_token_generator.make_token(u)}"
-        subject, body = "Reset your Makazi Care password", f"Hello {u.name},\n\nReset your password (link valid for one hour, single use):\n{link}"
-        if real_email():
-            ok, reason = try_send(subject, body, u.email)
-            if not ok:
-                raise Bad("We could not send the reset email right now. Please try again later, or ask your landlord or administrator to help.")
-        else:
-            send_mail(subject, body, None, [u.email])      # no real email set up: the link prints in the Django terminal
-    return Response({"detail": "If the account exists, a reset link has been sent."})
+        ok, reason = try_send("Reset your Makazi Care password", f"Hello {u.name},\n\nReset your password (link valid for one hour, single use):\n{link}\n\nIf you did not ask for this, ignore this email.", u.email)
+        if not ok:
+            raise Bad("We could not send the reset email right now. Please try again later, or ask your landlord or administrator to reset your password for you.")
+    return Response({"detail": "If the account exists, a reset link has been sent. Check your inbox and spam folder."})
 
 
 @api_view(["POST"])
@@ -1283,3 +1276,28 @@ def tenant_statement(request):
 def admin_audit(request):
     need(request.user, "admin")
     return Response([{"when": a.created.isoformat(), "who": a.actor_name, "action": a.action, "target": a.target} for a in AuditLog.objects.all()[:100]])
+
+
+@api_view(["GET", "POST"])
+def admin_email(request):
+    """Admin: see whether email is set up, and send yourself a test message that reports the exact problem."""
+    need(request.user, "admin")
+    user = getattr(settings, "EMAIL_HOST_USER", "")
+    info = {"configured": real_email(), "host": getattr(settings, "EMAIL_HOST", ""), "port": getattr(settings, "EMAIL_PORT", ""),
+            "user": (user[:2] + "***" + user[user.find("@"):]) if "@" in user else (user[:2] + "***" if user else "(not set)"),
+            "has_password": bool(getattr(settings, "EMAIL_HOST_PASSWORD", "")), "from": getattr(settings, "DEFAULT_FROM_EMAIL", ""), "frontend_url": settings.FRONTEND_URL}
+    if request.method == "GET":
+        return Response(info)
+    if not real_email():
+        return Response({**info, "ok": False, "reason": "Email is not set up. Add EMAIL_HOST_USER and EMAIL_HOST_PASSWORD to backend/.env, then restart the server."})
+    ok, reason = try_send("Makazi Care test email", "If you can read this, email is working and tenants and managers will receive their login details.", request.user.email)
+    return Response({**info, "ok": ok, "reason": reason, "sent_to": request.user.email})
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def api_overview(request):
+    """A friendly page for /api/ so opening it in a browser shows that the backend is running."""
+    return Response({"name": "Makazi Care API", "status": "running",
+                     "open_the_website_at": f"{settings.FRONTEND_URL}/landingpage.html"})
