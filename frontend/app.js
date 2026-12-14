@@ -306,7 +306,7 @@
     $(".property-address").innerHTML = `<i class="bi bi-geo-alt me-1" aria-hidden="true"></i>${esc(p ? p.location : "Add your first apartment to get started")}`;
     $(".photo-tag").innerHTML = `<i class="bi bi-buildings"></i> ${esc(p ? p.name : "Apartments")}`;
     const img = $(".property-photo img"); if (p && p.photo) img.src = media(p.photo); else img.style.display = "none";
-    const nums = $$(".unit-stat b"); if (p) { nums[0].textContent = p.units; nums[1].textContent = p.occupied; nums[2].textContent = p.vacant; }
+    const nums = $$(".unit-stat b"); if (p) { nums[0].textContent = p.units; nums[1].textContent = p.occupied; nums[2].textContent = p.vacant; } else nums.forEach((n) => (n.textContent = "0"));
     $(".panel-head .status").textContent = d.month;
     const fill = $(".ring .fill"), C = 2 * Math.PI * 84;
     fill.style.animation = "none"; fill.style.strokeDasharray = C; fill.style.strokeDashoffset = C * (1 - d.rate / 100);
@@ -354,6 +354,7 @@
     await draw();
     if (!landlord) { $$('[data-bs-target="#addModal"]').forEach((b) => b.remove()); return; }
     const form = $("#addModal form");
+    $$("#addModal .type-row").forEach((row, i) => row.insertAdjacentHTML("beforeend", `<div class="mt-2"><label class="mini-label" for="names${i + 1}">Unit names <span class="opt">Optional</span></label><input class="form-control" type="text" id="names${i + 1}" name="house_names_${i + 1}" placeholder="e.g. A1, A2, A3 (leave empty for U1, U2, ...)"></div>`));
     onSubmit(form, async (v) => {
       let photo = v.photo_url || "";
       const file = $("#aptPhotoFile").files[0];
@@ -361,7 +362,7 @@
         if (file.size > 1.5e6) throw new Error("Photo is too large (max 1.5 MB). Use a smaller image or a photo URL.");
         photo = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
       }
-      const types = [1, 2, 3].map((i) => ({ type: v["house_type_" + i], count: v["house_count_" + i], price: v["house_price_" + i] })).filter((t) => t.type);
+      const types = [1, 2, 3].map((i) => ({ type: v["house_type_" + i], count: v["house_count_" + i], price: v["house_price_" + i], names: v["house_names_" + i] })).filter((t) => t.type);
       const p = await api("/properties/", { method: "POST", body: { name: v.apartment_name, location: v.location, category: v.property_category, photo, types } });
       form.reset(); closeModal($("#addModal")); await draw();
       show($("#apartment-added"), `${esc(p.name)} added with ${p.units} units.`);
@@ -783,12 +784,12 @@
           location.reload();
         });
       } else {
-        const rows = p.unit_list.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.type)}</td><td><input class="form-control form-control-sm" type="number" min="0" value="${x.rent}" data-rent="${x.id}" style="width:7rem"></td><td>${x.vacant ? "Vacant" : "Occupied"}</td>
+        const rows = p.unit_list.map((x) => `<tr><td><input class="form-control form-control-sm" value="${esc(x.name)}" data-uname="${x.id}" style="width:6.5rem"></td><td><input class="form-control form-control-sm" value="${esc(x.type)}" data-utype="${x.id}" style="width:8.5rem"></td><td><input class="form-control form-control-sm" type="number" min="0" value="${x.rent}" data-rent="${x.id}" style="width:7rem"></td><td>${x.vacant ? "Vacant" : "Occupied"}</td>
           <td class="text-nowrap"><button type="button" class="btn btn-sm btn-sage" data-u-save="${x.id}">Save</button> ${x.vacant ? `<button type="button" class="btn btn-sm btn-outline-earth text-danger" data-u-del="${x.id}">Delete</button>` : ""}</td></tr>`).join("");
-        const m = modal("aptModal", `Units · ${esc(p.name)}`, `<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Unit</th><th>Type</th><th>Rent (KES)</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        const m = modal("aptModal", `Units · ${esc(p.name)}`, `<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Unit name</th><th>Type</th><th>Rent (KES)</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
           <p class="small text-muted">A new rent applies to rent charges you create from now on.</p><hr><h6>Add more units</h6>
           <form id="addUnitsForm" class="row g-2"><div class="col-5"><input class="form-control" name="type" placeholder="Type, e.g. 1 Bedroom" required></div><div class="col-3"><input class="form-control" type="number" name="count" min="1" placeholder="How many" required></div>
-          <div class="col-4"><input class="form-control" type="number" name="price" min="0" placeholder="Rent" required></div><div class="col-12"><button class="btn btn-sage w-100" type="submit">Add units</button></div></form><p id="unitsMsg" class="small mt-2 mb-0"></p>`);
+          <div class="col-4"><input class="form-control" type="number" name="price" min="0" placeholder="Rent" required></div><div class="col-12"><input class="form-control" name="names" placeholder="Unit names, comma separated (optional), e.g. B1, B2, B3"></div><div class="col-12"><button class="btn btn-sage w-100" type="submit">Add units</button></div></form><p id="unitsMsg" class="small mt-2 mb-0"></p>`);
         new bootstrap.Modal(m).show();
         onSubmit($("#addUnitsForm"), async (v) => { await api(`/properties/${id}/units/`, { method: "POST", body: v }); location.reload(); });
       }
@@ -796,7 +797,7 @@
     document.addEventListener("click", async (e) => {
       const sv = e.target.closest("[data-u-save]"), dl = e.target.closest("[data-u-del]"); if (!(sv || dl)) return;
       try {
-        if (sv) { await api(`/units/${sv.dataset.uSave}/`, { method: "PATCH", body: { rent: $(`[data-rent="${sv.dataset.uSave}"]`).value } }); sv.textContent = "Saved ✓"; }
+        if (sv) { await api(`/units/${sv.dataset.uSave}/`, { method: "PATCH", body: { rent: $(`[data-rent="${sv.dataset.uSave}"]`).value, name: $(`[data-uname="${sv.dataset.uSave}"]`).value, house_type: $(`[data-utype="${sv.dataset.uSave}"]`).value } }); sv.textContent = "Saved ✓"; }
         else if (confirm("Delete this unit?")) { await api(`/units/${dl.dataset.uDel}/`, { method: "DELETE" }); location.reload(); }
       } catch (x) { const m = $("#unitsMsg"); m.textContent = x.message; m.className = "small mt-2 mb-0 text-danger"; }
     });

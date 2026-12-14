@@ -220,16 +220,24 @@ def properties(request):
         types = [t for t in d.get("types", []) if t.get("type")]
         if not types: raise Bad("Add at least one house type.")
         check_capacity(u, sum(int(t.get("count") or 0) for t in types))
+        plan = []                                           # (house type, rent, unit name or None) for every unit to create
+        for t in types:
+            count, price = int(t.get("count") or 0), num(t.get("price"), "price")
+            if not 1 <= count <= 500: raise Bad("Counts must be between 1 and 500.")
+            names = [x.strip()[:60] for x in str(t.get("names") or "").replace("\n", ",").split(",") if x.strip()][:count]
+            plan += [(t["type"], price, names[i] if i < len(names) else None) for i in range(count)]
+        custom = [nm.lower() for _, _, nm in plan if nm]
+        if len(custom) != len(set(custom)): raise Bad("Two units have the same name. Each unit needs its own name.")
         with transaction.atomic():
             p = Property.objects.create(owner=u, name=d["name"].strip(), location=d["location"].strip(),
                                         category=d.get("category", "apartment"), photo=save_photo(d.get("photo")))
-            n = 0
-            for t in types:
-                count, price = int(t.get("count") or 0), num(t.get("price"), "price")
-                if not 1 <= count <= 500: raise Bad("Counts must be between 1 and 500.")
-                for _ in range(count):
-                    n += 1
-                    Unit.objects.create(property=p, house_type=t["type"], rent=price, name=("H" if p.category == "house" else "U") + str(n))
+            taken, k, base = set(custom), 0, ("H" if p.category == "house" else "U")
+            for typ, price, nm in plan:
+                if not nm:                                  # no name given: U1, U2, ... skipping any name already used
+                    k += 1
+                    while f"{base}{k}".lower() in taken: k += 1
+                    nm = f"{base}{k}"; taken.add(nm.lower())
+                Unit.objects.create(property=p, house_type=typ, rent=price, name=nm)
         audit(u, "Added property", p.name)
         return Response(prop_dict(property_qs(u).get(pk=p.pk)), status=201)
     return Response([prop_dict(p) for p in property_qs(u)])
@@ -1180,9 +1188,19 @@ def property_add_units(request, pk):
     count, price = int(d.get("count") or 0), num(d.get("price"), "price")
     if not 1 <= count <= 500 or not (d.get("type") or "").strip(): raise Bad("Enter a house type and a number of units between 1 and 500.")
     check_capacity(u, count)
-    start = p.units.count()
-    for i in range(1, count + 1):
-        Unit.objects.create(property=p, house_type=d["type"].strip(), rent=price, name=("H" if p.category == "house" else "U") + str(start + i))
+    names = [x.strip()[:60] for x in str(d.get("names") or "").replace("\n", ",").split(",") if x.strip()][:count]
+    taken = {x.name.lower() for x in p.units.all()}
+    if len({n.lower() for n in names}) != len(names) or any(n.lower() in taken for n in names):
+        raise Bad("A unit with one of those names already exists in this property. Each unit needs its own name.")
+    taken |= {n.lower() for n in names}
+    k, base = p.units.count(), ("H" if p.category == "house" else "U")
+    for i in range(count):
+        if i < len(names): nm = names[i]
+        else:
+            k += 1
+            while f"{base}{k}".lower() in taken: k += 1
+            nm = f"{base}{k}"; taken.add(nm.lower())
+        Unit.objects.create(property=p, house_type=d["type"].strip(), rent=price, name=nm)
     audit(u, "Added units", f"{count} to {p.name}")
     return Response({"detail": f"{count} unit(s) added."}, status=201)
 
@@ -1198,7 +1216,10 @@ def unit_detail(request, pk):
         return Response({"detail": "Unit deleted."})
     d = request.data
     if "rent" in d: x.rent = num(d["rent"], "rent")
-    if (d.get("name") or "").strip(): x.name = d["name"].strip()
+    if (d.get("name") or "").strip():
+        new = d["name"].strip()[:60]
+        if x.property.units.exclude(pk=x.pk).filter(name__iexact=new).exists(): raise Bad(f"Another unit in this property is already called {new}.")
+        x.name = new
     if "house_type" in d: x.house_type = (d["house_type"] or "")[:40]
     x.save(); audit(u, "Edited unit", str(x))
     return Response({"detail": "Unit updated. New rent applies to charges you create from now on."})

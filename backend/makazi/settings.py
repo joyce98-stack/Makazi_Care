@@ -82,11 +82,11 @@ MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 MPESA_ENV = os.getenv("MPESA_ENV", "sandbox")
-MPESA_CONSUMER_KEY = os.getenv("MPESA_CONSUMER_KEY", "")
-MPESA_CONSUMER_SECRET = os.getenv("MPESA_CONSUMER_SECRET", "")
-MPESA_SHORTCODE = os.getenv("MPESA_SHORTCODE", "")
-MPESA_PASSKEY = os.getenv("MPESA_PASSKEY", "")
-MPESA_CALLBACK_URL = os.getenv("MPESA_CALLBACK_URL", "")
+MPESA_CONSUMER_KEY = os.getenv("T4dLeHpI68BDbzukfLQt18pk11MyHY2JLegBYdqyII2WbC9G", "")
+MPESA_CONSUMER_SECRET = os.getenv("qNLEPYPZoUkS6tX5IEgKcoIqksCoRyiu2sUx5iweU6iKU6kSd2rYC3cZiIqgijnQ", "")
+MPESA_SHORTCODE = os.getenv("174379", "")
+MPESA_PASSKEY = os.getenv("bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919", "")
+MPESA_CALLBACK_URL = os.getenv("https://climate-impeach-dish.ngrok-free.dev/api/mpesa/callback/", "")
 
 ADMIN_CODE = os.getenv("ADMIN_CODE", "")
 # Email (invitations, reminders, and password resets)
