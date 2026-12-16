@@ -4027,7 +4027,7 @@
       .filter-label, .chevron, .btn { transition: none; }
     }
   
-  /* AUTHPAGE STYLING */
+  /* ======== AUTHPAGE STYLING ========= */
    
     :root {
       --cream: #FAF7F1;
@@ -4361,7 +4361,7 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
       .collection-panel-head h2, .app-data-panel-title { font-size: 1.15rem; }
     }
   
-    /*FIND APARTMENTS PAGE  */
+    /*========= FIND APARTMENTS PAGE =============== */
     /* findapartments.css - extra styles for the property manager's "Find apartments" page.
    Load it AFTER style.css. It reuses your existing colour variables and only adds what this page needs. */
 
@@ -4642,7 +4642,7 @@ body.landing-page .footer-bottom a { color: inherit; border: 0; text-decoration:
 @media (prefers-reduced-motion: reduce) { .notif { transition: none; } }
 
 
-/*  TENANT STATEMENT*/
+/* ========= TENANT STATEMENT ========*/
 /* tenantstatement.css - styles for tenantstatement.html. Load it AFTER style.css. */
 
 /* ---------- Statement card ---------- */
