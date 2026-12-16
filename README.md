@@ -26,9 +26,9 @@ cd backend
 
 The API and Django admin run at:
 
-- API root: http://127.0.0.1:8000/
-- Django admin: http://127.0.0.1:8000/admin/
-- Frontend URL: http://localhost:5500/landingpage.html
+- API root: [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
+- Django admin: [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/)
+- Frontend URL: [http://localhost:5500/landingpage.html](http://localhost:5500/landingpage.html)
 
 Keep the backend terminal open.
 
@@ -41,7 +41,7 @@ cd frontend
 & ..\.venv\Scripts\python.exe -m http.server 5500
 ```
 
-Open http://localhost:5500/landingpage.html.
+Open [http://localhost:5500/landingpage.html](http://localhost:5500/landingpage.html).
 
 ## Using the existing virtual environment
 
@@ -119,7 +119,7 @@ cd backend
 & ..\.venv\Scripts\python.exe manage.py createsuperuser
 ```
 
-Enter the administrator email and password when prompted, then start Django and open http://127.0.0.1:8000/admin/.
+Enter the administrator email and password when prompted, then start Django and open [http://127.0.0.1:8000/admin/](http://127.0.0.1:8000/admin/).
 
 The custom user model logs in with an email address rather than a username.
 
@@ -127,7 +127,7 @@ The custom user model logs in with an email address rather than a username.
 
 1. Start Django on port `8000`.
 2. Start the static frontend server on port `5500`.
-3. Register a landlord at http://localhost:5500/landlord-register.html.
+3. Register a landlord at [http://localhost:5500/landlord-register.html](http://localhost:5500/landlord-register.html).
 4. Add properties and house types under Apartments.
 5. Configure PayBill and bank details under Collections.
 6. Generate monthly charges.
@@ -177,6 +177,6 @@ Run these from `backend`:
 & ..\.venv\Scripts\python.exe manage.py createsuperuser
 & ..\.venv\Scripts\python.exe manage.py check
 & ..\.venv\Scripts\python.exe manage.py runserver
-``
+```
 
 Stop either server with `Ctrl+C` in its terminal.
