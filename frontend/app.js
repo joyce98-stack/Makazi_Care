@@ -193,7 +193,9 @@
     else pm.innerHTML = t.landlord ? `No manager assigned yet<br><small class="text-muted">Your landlord: ${esc(t.landlord)}${t.landlord_phone ? " · " + esc(t.landlord_phone) : ""}</small>` : "Not assigned";
     const toId = t.manager_id || t.landlord_id, act = $(".actions");
     if (act && toId) act.insertAdjacentHTML("afterbegin", `<a class="btn btn-sage" href="messages.html?to=${toId}"><i class="bi bi-chat-dots" aria-hidden="true"></i>Message ${t.manager ? "my manager" : "my landlord"}</a>`);
-    set("tenantMpesaDetails", t.shortcode ? `PayBill ${t.shortcode} · Account ${t.ref}` : "PayBill details are not set up yet.");
+    if (act) { act.insertAdjacentHTML("afterbegin", '<button type="button" class="btn btn-sage" id="payRentBtn"><i class="bi bi-phone" aria-hidden="true"></i>Pay rent</button>'); $("#payRentBtn").addEventListener("click", () => openPayRent(t)); }
+    set("tenantMpesaDetails", t.shortcode ? `Till number ${t.shortcode}` : "Till number is not set up yet.");
+    const mn = $("#tenantMpesaDetails")?.nextElementSibling; if (mn) mn.textContent = "Lipa na M-Pesa, then Buy Goods and Services. Or press Pay rent to get a prompt on your phone.";
     if (t.bank_name) { set("tenantBankName", t.bank_name); set("tenantBankAccountName", t.bank_account_name); set("tenantBankAccountNumber", "Acc. no. " + t.bank_account_number + " · Ref " + t.ref); }
     $("#tenant-dashboard-main").hidden = false;
   };
@@ -380,7 +382,7 @@
       $("#mktCount").textContent = `${rows.length} of ${list.length}`;
       box.setAttribute("aria-busy", "false");
       box.innerHTML = rows.map((p) => aptCard(p).replace('<table class="types">',
-        `<p class="apt-meta mb-2"><span class="status-badge ${badge[p.status][0]}">${badge[p.status][1]}</span></p>
+        `<p class="apt-meta mb-2"><span class="status-badge ${badge[p.status][0]}">${badge[p.status][1]}</span>${reqControl(p)}</p>
          <p class="apt-meta"><i class="bi bi-person"></i> Landlord: <b>${esc(p.landlord.name)}</b><span class="sep">·</span><a href="mailto:${esc(p.landlord.email)}">${esc(p.landlord.email)}</a>${p.landlord.phone ? `<span class="sep">·</span>${esc(p.landlord.phone)}` : ""}</p>
          <table class="types">`)).join("") || '<p class="app-data-panel">No apartments match your search.</p>';
     };
@@ -449,7 +451,7 @@
     const tags = (a) => a.map((s) => `<span class="prop-tag">${esc(s)}</span>`).join("");
     $("#managerDirectory").innerHTML = dir.map((m) => `<article class="card-manager"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar">${initials(m.name)}</span><div class="mgr-title"><b>${esc(m.name)}</b><span>${esc(m.headline)}</span></div></div><span class="status-badge badge-active">${m.experience} yrs</span></div>
       <div class="mgr-grid"><div class="grid-cell"><small>Service areas</small><b>${esc(m.areas)}</b></div><div class="grid-cell"><small>Skills</small><div class="prop-tags">${tags(m.skills)}</div></div><div class="grid-cell"><small>Property types</small><div class="prop-tags">${tags(m.types)}</div></div></div>
-      <div class="mgr-activity">${esc(m.bio)}</div></article>`).join("") || '<p class="text-muted">No managers have listed themselves yet.</p>';
+      <div class="mgr-activity">${esc(m.bio)}</div><div class="mgr-actions"><span class="small text-muted">Listed on Makazi Care</span><button class="btn btn-sage btn-sm" data-assign="${m.id}" data-name="${esc(m.name)}">Add to my property</button></div></article>`).join("") || '<p class="text-muted">No managers have listed themselves yet.</p>';
     const strip = $$(".stats-strip .stat-item");
     strip[0].querySelector("b").textContent = data.managers.length + " Active"; strip[0].querySelector("span:last-child").textContent = "Managers on your properties";
     strip[1].querySelector("b").textContent = invs.length + " Invite" + (invs.length === 1 ? "" : "s") + " sent"; strip[1].querySelector("span:last-child").textContent = "Awaiting setup";
@@ -461,7 +463,7 @@
       $$("#managerRecords article.card-manager").forEach((e) => e.remove());
       const html = d.managers.map((m) => `<article class="card-manager highlight"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar">${initials(m.name)}</span><div class="mgr-title"><b>${esc(m.name)}</b><span>Property manager · Joined ${fmt(m.since, true)}</span></div></div><span class="status-badge badge-active">Active</span></div>
         <div class="mgr-grid"><div class="grid-cell"><small>Assigned properties</small><div class="prop-tags">${tagsP(m.properties)}</div></div><div class="grid-cell"><small>Contact details</small><b>${esc(m.phone || "—")}</b><span class="small text-muted">${esc(m.email)}</span></div></div>
-        <div class="mgr-actions"><span class="small text-muted">Last active: ${m.last_login ? fmt(m.last_login, true) : "never"}</span><a class="btn btn-sage btn-sm" href="mailto:${esc(m.email)}"><i class="bi bi-envelope"></i>Email ${esc(m.name.split(" ")[0])}</a> <button class="btn btn-outline-earth btn-sm" data-t-reset="${m.id}" data-name="${esc(m.name)}">Reset password</button></div></article>`).join("") +
+        <div class="mgr-actions"><span class="small text-muted">Last active: ${m.last_login ? fmt(m.last_login, true) : "never"}</span><a class="btn btn-sage btn-sm" href="mailto:${esc(m.email)}"><i class="bi bi-envelope"></i>Email ${esc(m.name.split(" ")[0])}</a> <button class="btn btn-outline-earth btn-sm" data-t-reset="${m.id}" data-name="${esc(m.name)}">Reset password</button> <button class="btn btn-outline-earth btn-sm text-danger border-danger" data-terminate="${m.id}" data-name="${esc(m.name)}" data-props="${esc(JSON.stringify(m.properties))}">Terminate</button></div></article>`).join("") +
         iv.map((i) => `<article class="card-manager"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar pending">${initials(i.name)}</span><div class="mgr-title"><b>${esc(i.name)}</b><span>Invited ${fmt(i.created, true)}</span></div></div><span class="status-badge badge-pending">Invite Sent</span></div>
         <div class="mgr-grid"><div class="grid-cell"><small>Assigned properties</small><div class="prop-tags">${tagsP(i.properties)}</div></div><div class="grid-cell"><small>Contact details</small><b>${esc(i.phone || "—")}</b><span class="small text-muted">${esc(i.email)}</span></div></div>
         <div class="mgr-actions"><span class="small text-muted">Waiting for their first sign-in</span><div class="d-flex gap-2"><button class="btn btn-outline-earth btn-sm" data-resend="${i.id}">Resend invite</button><button class="btn btn-outline-earth btn-sm text-danger border-danger" data-revoke="${i.id}">Revoke</button></div></div></article>`).join("");
@@ -583,29 +585,38 @@
   function reportPage(cfg) {
     return async () => {
       const mSel = $("#reportMonth"), ySel = $("#reportYear"), now = new Date();
+      $$('label[for="statusOverdue"]').forEach((l) => (l.textContent = "Not paid"));
       if (mSel) { const keys = $$("option", mSel); mSel.value = keys[now.getMonth()].value; }
       if (ySel && ![...ySel.options].some((o) => o.value == now.getFullYear())) ySel.add(new Option(now.getFullYear(), now.getFullYear()));
       if (ySel) ySel.value = now.getFullYear();
-      let data;
+      const keep = sessionStorage.getItem("reportPeriod");
+      if (keep) {
+        sessionStorage.removeItem("reportPeriod"); const k = JSON.parse(keep);
+        if (mSel) mSel.value = $$("option", mSel)[k.month - 1].value;
+        if (ySel) { if (![...ySel.options].some((o) => o.value == k.year)) ySel.add(new Option(k.year, k.year)); ySel.value = k.year; }
+      }
+      let data, period = {};
       const render = () => {
         const p = readState("property"), rows = data.rows.filter((r) => !p || String(r.property_id) === p);
         const exp = rows.reduce((a, r) => a + r.amount, 0), col = rows.reduce((a, r) => a + r.paid, 0), over = rows.filter((r) => r.status === "overdue").length;
-        cfg.draw(rows, { exp, col, over, rate: exp ? Math.round((100 * col) / exp) : 0, data });
+        cfg.draw(rows, { exp, col, over, rate: exp ? Math.round((100 * col) / exp) : 0, data, ...period });
       };
       const load = async () => {
         const mi = mSel ? $$("option", mSel).findIndex((o) => o.value === mSel.value) + 1 : now.getMonth() + 1;
-        data = await api(`/reports/payments/?month=${mi}&year=${ySel ? ySel.value : now.getFullYear()}`);
+        period = { month: mi, year: +(ySel ? ySel.value : now.getFullYear()) };
+        data = await api(`/reports/payments/?month=${mi}&year=${period.year}`);
         propertyPills($$(".filter-group")[0], data.properties, render); render();
       };
       [mSel, ySel].forEach((e) => e && e.addEventListener("change", load));
       await load();
     };
   }
-  const ST = { paid: "Paid", overdue: "Overdue", pending: "Pending" };
+  const ST = { paid: "Paid", overdue: "Overdue", pending: "Due soon", partial: "Part paid", unbilled: "Not billed" };
+  const unpaidCount = (rows) => rows.filter((r) => r.status !== "paid").length;
   H.paymentreport = reportPage({
     draw(rows, t) {
       const v = $$(".summary-item .value-all"); v[0].textContent = money(t.exp); v[1].textContent = money(t.col); v[2].textContent = money(t.exp - t.col);
-      $(".note-all").textContent = t.over ? `${t.over} overdue tenant${t.over === 1 ? "" : "s"}` : "No overdue tenants";
+      $(".note-all").textContent = `${rows.length - unpaidCount(rows)} paid · ${unpaidCount(rows)} not paid`;
       $$(".value-jc, .value-cv, .note-jc, .note-cv, .rate-jc, .rate-cv").forEach((e) => e.remove());
       $$(".rate-all").forEach((e) => (e.textContent = t.rate + "%"));
       const upto = t.data.trend.slice(0, new Date().getFullYear() === +($("#reportYear").value) ? new Date().getMonth() + 1 : 12);
@@ -614,25 +625,25 @@
       if (cr) cr.textContent = sl.length ? `${MONTHS[sl[0].month - 1].slice(0, 3)} – ${MONTHS[sl[sl.length - 1].month - 1].slice(0, 3)} ${$("#reportYear").value}` : "No data yet";
       $$(".transaction").forEach((e) => e.remove());
       const host = $(".ledger-list") || $("#transactions");
-      host.insertAdjacentHTML("beforeend", rows.map((r) => `<article class="transaction" data-property="${r.property_id}" data-status="${r.status}"><div class="person"><span class="person-avatar">${initials(r.tenant)}</span><span><span class="person-name">${esc(r.tenant)}</span><span class="person-unit">Unit ${esc(r.unit)}</span></span></div>
-        <span class="prop-name">${esc(r.property)}</span><span class="transaction-amount">${money(r.amount)}</span><span><span class="payment-status is-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span><span class="payment-date"><small>${r.status === "paid" ? fmt(r.paid_at) : "Due " + fmt(r.due)}</small></span></span></article>`).join("") || '<p class="p-3 text-muted">No rent charges for this period.</p>');
+      host.insertAdjacentHTML("beforeend", rows.map((r) => `<article class="transaction" data-property="${r.property_id}" data-status="${r.status === "paid" ? "paid" : "overdue"}"><div class="person"><span class="person-avatar">${initials(r.tenant)}</span><span><span class="person-name">${esc(r.tenant)}</span><span class="person-unit">Unit ${esc(r.unit)}</span></span></div>
+        <span class="prop-name">${esc(r.property)}</span><span class="transaction-amount">${money(r.amount)}</span><span><span class="payment-status is-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span><span class="payment-date"><small>${r.status === "paid" ? fmt(r.paid_at) : r.status === "unbilled" ? "No rent charge yet" : "Due " + fmt(r.due)}</small></span>${chargeLink(r)}</span></article>`).join("") || '<p class="p-3 text-muted">No rent charges for this period.</p>');
     },
   });
   H.pmpaymentreport = reportPage({
     draw(rows, t) {
-      const now = new Date(), month = `${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+      const mi = (t.month || new Date().getMonth() + 1) - 1, yr = t.year || new Date().getFullYear(), month = `${MONTHS[mi]} ${yr}`;
       const items = $$(".summary-item"), val = (i, v) => { const e = $(".value-all", items[i]); if (e) e.textContent = v; };
       val(0, money(t.exp)); val(1, money(t.col)); val(2, money(t.exp - t.col));
       $(".summary-note", items[0]).textContent = `${rows.length} unit${rows.length === 1 ? "" : "s"} billed`;
-      $(".note-all").textContent = t.over ? `${t.over} overdue tenant${t.over === 1 ? "" : "s"}` : "No overdue rent";
+      $(".note-all").textContent = `${rows.length - unpaidCount(rows)} paid · ${unpaidCount(rows)} not paid`;
       $$(".value-jc, .value-cv, .note-jc, .note-cv, .rate-jc, .rate-cv").forEach((e) => e.remove());
       $(".rate-all").textContent = t.rate + "%";
       $(".progress-fill").style.width = t.rate + "%";
       $(".month-chip").innerHTML = `<i class="bi bi-calendar3" aria-hidden="true"></i>${month}`;
-      $(".collection-top strong").textContent = `${MONTHS[now.getMonth()]} collection progress`;
-      $(".ledger-heading p").textContent = `${MONTHS[now.getMonth()]} payments and overdue balances by tenant.`;
+      $(".collection-top strong").textContent = `${MONTHS[mi]} ${yr} collection progress`;
+      $(".ledger-heading p").textContent = `${MONTHS[mi]} ${yr} payments and unpaid balances by tenant.`;
       $$(".payment-row, .js-empty").forEach((e) => e.remove());
-      $(".ledger").insertAdjacentHTML("beforeend", rows.map((r) => `<article class="payment-row" data-property="${r.property_id}" data-status="${r.status}"><div class="resident"><span class="resident-avatar">${initials(r.tenant)}</span><span><span class="resident-name">${esc(r.tenant)}</span><span class="resident-unit">Unit ${esc(r.unit)}</span></span></div>
+      $(".ledger").insertAdjacentHTML("beforeend", rows.map((r) => `<article class="payment-row" data-property="${r.property_id}" data-status="${r.status === "paid" ? "paid" : "overdue"}"><div class="resident"><span class="resident-avatar">${initials(r.tenant)}</span><span><span class="resident-name">${esc(r.tenant)}</span><span class="resident-unit">Unit ${esc(r.unit)}</span></span></div>
         <span class="property-name">${esc(r.property)}</span><span class="payment-amount">${money(r.amount)}</span><span class="payment-date">${r.status === "paid" ? fmt(r.paid_at) : "Not received"}<small>${r.status === "paid" ? "M-Pesa PayBill" : "Due " + fmt(r.due)}</small></span>
         <span><span class="status-chip status-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span>${r.status !== "paid" ? `<a class="action-link d-block mt-1" href="mailto:${esc(r.email)}?subject=Friendly%20rent%20reminder">Send reminder</a>` : ""}</span></article>`).join("") || '<p class="js-empty p-3 text-muted">No rent charges this month yet.</p>');
     },
@@ -787,7 +798,7 @@
         const rows = p.unit_list.map((x) => `<tr><td><input class="form-control form-control-sm" value="${esc(x.name)}" data-uname="${x.id}" style="width:6.5rem"></td><td><input class="form-control form-control-sm" value="${esc(x.type)}" data-utype="${x.id}" style="width:8.5rem"></td><td><input class="form-control form-control-sm" type="number" min="0" value="${x.rent}" data-rent="${x.id}" style="width:7rem"></td><td>${x.vacant ? "Vacant" : "Occupied"}</td>
           <td class="text-nowrap"><button type="button" class="btn btn-sm btn-sage" data-u-save="${x.id}">Save</button> ${x.vacant ? `<button type="button" class="btn btn-sm btn-outline-earth text-danger" data-u-del="${x.id}">Delete</button>` : ""}</td></tr>`).join("");
         const m = modal("aptModal", `Units · ${esc(p.name)}`, `<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Unit name</th><th>Type</th><th>Rent (KES)</th><th></th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
-          <p class="small text-muted">A new rent applies to rent charges you create from now on.</p><hr><h6>Add more units</h6>
+          <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="applyUnpaid"><label class="form-check-label small" for="applyUnpaid">When I save a rent, also use it for that unit's unpaid rent charges</label></div><p class="small text-muted">Otherwise a new rent applies to rent charges you create from now on.</p><hr><h6>Add more units</h6>
           <form id="addUnitsForm" class="row g-2"><div class="col-5"><input class="form-control" name="type" placeholder="Type, e.g. 1 Bedroom" required></div><div class="col-3"><input class="form-control" type="number" name="count" min="1" placeholder="How many" required></div>
           <div class="col-4"><input class="form-control" type="number" name="price" min="0" placeholder="Rent" required></div><div class="col-12"><input class="form-control" name="names" placeholder="Unit names, comma separated (optional), e.g. B1, B2, B3"></div><div class="col-12"><button class="btn btn-sage w-100" type="submit">Add units</button></div></form><p id="unitsMsg" class="small mt-2 mb-0"></p>`);
         new bootstrap.Modal(m).show();
@@ -797,7 +808,7 @@
     document.addEventListener("click", async (e) => {
       const sv = e.target.closest("[data-u-save]"), dl = e.target.closest("[data-u-del]"); if (!(sv || dl)) return;
       try {
-        if (sv) { await api(`/units/${sv.dataset.uSave}/`, { method: "PATCH", body: { rent: $(`[data-rent="${sv.dataset.uSave}"]`).value, name: $(`[data-uname="${sv.dataset.uSave}"]`).value, house_type: $(`[data-utype="${sv.dataset.uSave}"]`).value } }); sv.textContent = "Saved ✓"; }
+        if (sv) { await api(`/units/${sv.dataset.uSave}/`, { method: "PATCH", body: { rent: $(`[data-rent="${sv.dataset.uSave}"]`).value, name: $(`[data-uname="${sv.dataset.uSave}"]`).value, house_type: $(`[data-utype="${sv.dataset.uSave}"]`).value, apply_unpaid: !!$("#applyUnpaid")?.checked } }); sv.textContent = "Saved ✓"; }
         else if (confirm("Delete this unit?")) { await api(`/units/${dl.dataset.uDel}/`, { method: "DELETE" }); location.reload(); }
       } catch (x) { const m = $("#unitsMsg"); m.textContent = x.message; m.className = "small mt-2 mb-0 text-danger"; }
     });
@@ -952,6 +963,154 @@
     $("#landlordsSection").insertAdjacentHTML("afterend", `<section class="my-5"><p class="form-kicker mb-1">Activity</p><h2 class="form-title">Audit log</h2><div class="table-responsive"><table class="table"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody>
       ${log.map((a) => `<tr><td>${fmt(a.when, true)} ${new Date(a.when).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</td><td>${esc(a.who)}</td><td>${esc(a.action)}</td><td>${esc(a.target)}</td></tr>`).join("") || '<tr><td colspan="4" class="text-muted">Nothing recorded yet.</td></tr>'}</tbody></table></div></section>`);
   });
+
+  // ================================================== Pay rent (tenant), Till setup, charges, manager requests and termination
+  const prewrap = (name, fn) => { const orig = H[name]; H[name] = async () => { fn(); if (orig) await orig(); }; };
+  const chargeLink = (r) => (user() && user().role === "landlord" && page === "paymentreport"
+    ? `<a href="#" class="small d-block mt-1" data-charge-edit="${r.charge_id || ""}" data-tenant="${r.tenant_id}" data-amount="${r.amount}" data-due="${esc(r.due)}" data-name="${esc(r.tenant)} (${esc(r.unit)})">${r.charge_id ? "Edit rent" : "Create charge"}</a>` : "");
+  const reqControl = (p) => (p.status !== "open" ? "" : p.my_request === "pending" ? ' <span class="small text-muted ms-2">Request sent, waiting for the landlord.</span>'
+    : p.my_request === "declined" ? ' <span class="small text-muted ms-2">Your last request was declined.</span>'
+    : ` <button type="button" class="btn btn-sage btn-sm ms-2" data-req-prop="${p.id}">Request to manage</button>`);
+
+  // ----- tenant: enter your phone number, get a prompt, approve it with your PIN
+  function openPayRent(t) {
+    $("#payRentModal")?.remove();
+    const m = modal("payRentModal", "Pay rent with M-Pesa", `<div id="payStep1"><p class="small text-muted">Enter the M-Pesa number that should get the payment prompt, then approve it on that phone with your PIN.${t.pay_mode === "test" ? " <b>Test mode: no real money is charged.</b>" : ""}</p>
+      <form id="payRentForm"><div class="mb-3"><label class="form-label" for="payPhone">Your M-Pesa phone number</label><input class="form-control form-control-lg" id="payPhone" name="phone" inputmode="tel" placeholder="07XX XXX XXX" autocomplete="off" required></div>
+      <div class="mb-3"><label class="form-label" for="payAmount">Amount (KES)</label><input class="form-control" id="payAmount" name="amount" type="number" min="1" max="150000" value="${Math.round(t.owed) || ""}" required>
+      <div class="form-text">${t.owed > 0 ? "Total rent due: " + money(t.owed) : "No rent is due right now. You can still pay in advance."}</div></div>
+      <button class="btn btn-sage w-100" type="submit">Send prompt to my phone</button></form></div><div id="payStep2" hidden></div>`);
+    new bootstrap.Modal(m).show();
+    onSubmit($("#payRentForm"), async (v) => {
+      const r = await api("/rent/pay/", { method: "POST", body: { phone: v.phone, amount: v.amount } });
+      $("#payStep1").hidden = true; const s2 = $("#payStep2"); s2.hidden = false;
+      const done = (html, ok) => { s2.innerHTML = `<div class="text-center py-3"><div style="font-size:2.4rem">${ok ? "✅" : "⚠️"}</div><p class="mb-3">${html}</p><button type="button" class="btn btn-sage" onclick="location.reload()">Close</button></div>`; };
+      if (r.mode === "test") {
+        s2.innerHTML = `<div class="text-center"><div style="font-size:2.4rem">📱</div><p class="mb-1"><b>Prompt sent to ${esc(r.phone)}</b></p><p class="small text-muted">Test mode: this box stands in for the prompt on your phone.</p>
+          <div class="border rounded-3 p-3 mb-2 text-start" style="background:#f6f4ee"><p class="mb-2">Pay <b>${money(r.amount)}</b> to <b>${esc(r.payee)}</b>?</p>
+          <input id="payPin" type="password" inputmode="numeric" maxlength="4" class="form-control text-center mb-2" placeholder="Enter any 4-digit PIN">
+          <div class="d-flex gap-2"><button type="button" class="btn btn-sage flex-grow-1" id="payOk">Send</button><button type="button" class="btn btn-outline-earth" id="payNo">Cancel</button></div></div><p id="payMsg" class="small text-danger mb-0"></p></div>`;
+        $("#payOk").addEventListener("click", async () => {
+          if (!/^\d{4}$/.test($("#payPin").value)) { $("#payMsg").textContent = "Enter a 4-digit PIN."; return; }
+          const c = await api(`/rent/pay/${r.id}/confirm/`, { method: "POST", body: { approve: true } });
+          done(`Payment received. M-Pesa receipt <b>${esc(c.receipt)}</b>.`, true);
+        });
+        $("#payNo").addEventListener("click", async () => { await api(`/rent/pay/${r.id}/confirm/`, { method: "POST", body: { approve: false } }); done("You cancelled the payment. Nothing was charged.", false); });
+        return;
+      }
+      s2.innerHTML = `<div class="text-center py-3"><div style="font-size:2.4rem">📱</div><p><b>Check your phone</b></p><p class="small text-muted">An M-Pesa prompt for ${money(r.amount)} was sent to ${esc(r.phone)}. Enter your PIN to approve it.</p><p class="small mb-0">Waiting for confirmation…</p></div>`;
+      for (let i = 0; i < 30; i++) {
+        await new Promise((ok) => setTimeout(ok, 4000));
+        const q = await api(`/rent/pay/${r.id}/`);
+        if (q.status === "paid") return done(`Payment received. M-Pesa receipt <b>${esc(q.receipt)}</b>.`, true);
+        if (q.status === "failed") return done(esc(q.failure || "The payment was not completed."), false);
+      }
+      done("Still waiting for confirmation. Your payment will appear in your receipts once Safaricom confirms it.", true);
+    });
+  }
+  wrap("tenantpaypage", async () => {
+    const h = await api("/tenant/home/");
+    const lab = $("#payPaybill")?.previousElementSibling; if (lab) lab.textContent = "M-Pesa Till number";
+    const ref = $("#payRef")?.closest("div"); if (ref) ref.hidden = true;
+    $(".latest").insertAdjacentHTML("afterend", '<div class="my-3 d-grid"><button type="button" class="btn btn-sage btn-lg" id="payRentBtn"><i class="bi bi-phone"></i> Pay rent with M-Pesa</button></div>');
+    $("#payRentBtn").addEventListener("click", () => openPayRent(h));
+  });
+
+  // ----- landlord: Till number setup (replaces the PayBill wording)
+  wrap("collections", async () => {
+    const form = $("#collectionSettingsForm"); if (!form) return;
+    const s = await api("/payment-settings/");
+    const lab = $("label[for=shortCode]"); if (lab) lab.textContent = "Your Till number (Buy Goods and Services)";
+    form.shortCode.pattern = "[0-9]{5,7}"; form.shortCode.placeholder = "e.g. 5123456";
+    const head = $(".collection-panel-head h2"); if (head) head.textContent = "M-Pesa Till";
+    const sub = $(".page-sub"); if (sub) sub.textContent = "Set the Till number tenants pay rent to, and the bank details they should use. Tenants can also press Pay rent to get a prompt on their phone.";
+    form.insertAdjacentHTML("beforebegin", `<div class="alert ${s.payMode === "test" ? "alert-warning" : "alert-success"} py-2 small">${s.payMode === "test" ? "<b>Test mode is on.</b> Pay rent shows a simulated prompt and no real money moves. Switch to live mode (RENT_PAY_MODE=live) when you are ready." : "<b>Live mode.</b> Pay rent sends a real M-Pesa prompt to the tenant's phone."}</div>`);
+    form.shortCode.insertAdjacentHTML("afterend", `<details class="mt-3"><summary class="small fw-semibold">Phone prompts for tenants (optional): your Daraja keys</summary>
+      <p class="small text-muted mt-2">Needed only for real prompts. Get them from your Daraja app after Safaricom approves you to go live. Leave blank to keep what is saved.</p>
+      <input class="form-control mb-2" name="consumerKey" placeholder="Consumer Key" autocomplete="off"><input class="form-control mb-2" name="consumerSecret" type="password" placeholder="Consumer Secret" autocomplete="new-password">
+      <input class="form-control mb-1" name="passkey" type="password" placeholder="Passkey" autocomplete="new-password"><p class="small mb-0 ${s.hasKeys ? "text-success" : "text-muted"}">${s.hasKeys ? "Keys saved." : "No keys saved yet."}</p></details>`);
+  });
+
+  // ----- both report pages: manager gets a month and year picker too
+  prewrap("pmpaymentreport", () => {
+    const chip = $(".month-chip"); if (!chip || $("#reportMonth")) return;
+    const now = new Date(), y = now.getFullYear();
+    chip.insertAdjacentHTML("afterend", `<span class="d-inline-flex gap-2"><select class="form-select form-select-sm" id="reportMonth" aria-label="Month">${MONTHS.map((m, i) => `<option value="${i + 1}"${i === now.getMonth() ? " selected" : ""}>${m}</option>`).join("")}</select>
+      <select class="form-select form-select-sm" id="reportYear" aria-label="Year">${[y - 3, y - 2, y - 1, y, y + 1].map((v) => `<option${v === y ? " selected" : ""}>${v}</option>`).join("")}</select></span>`);
+    chip.style.display = "none";
+  });
+
+  // ----- landlord: edit a rent charge, or create one for a tenant who has none this month
+  if (page === "paymentreport") {
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-charge-edit]"); if (!b) return; e.preventDefault();
+      const cid = b.dataset.chargeEdit, creating = !cid, mSel = $("#reportMonth"), ySel = $("#reportYear");
+      const month = $$("option", mSel).findIndex((o) => o.value === mSel.value) + 1, year = +ySel.value;
+      const back = () => { sessionStorage.setItem("reportPeriod", JSON.stringify({ month, year })); location.reload(); };
+      $("#chargeModal")?.remove();
+      const m = modal("chargeModal", `${creating ? "Create rent charge" : "Edit rent charge"}: ${esc(b.dataset.name)}`, `<form id="chargeForm"><p class="small text-muted">${MONTHS[month - 1]} ${year}. The tenant is told about the change.</p>
+        <div class="mb-3"><label class="form-label">Rent amount (KES)</label><input class="form-control" type="number" name="amount" min="0" value="${esc(b.dataset.amount)}" required></div>
+        <div class="mb-3"><label class="form-label">Due date</label><input class="form-control" type="date" name="due_date" value="${esc(b.dataset.due || `${year}-${String(month).padStart(2, "0")}-05`)}" required></div>
+        <button class="btn btn-sage w-100" type="submit">Save</button>${creating ? "" : '<button type="button" class="btn btn-outline-earth w-100 mt-2 text-danger" id="chargeDelete">Delete this charge</button>'}</form>`);
+      new bootstrap.Modal(m).show();
+      onSubmit($("#chargeForm"), async (v) => {
+        if (creating) await api("/charges/create/", { method: "POST", body: { tenant: b.dataset.tenant, month, year, amount: v.amount, due_date: v.due_date } });
+        else await api(`/charges/${cid}/`, { method: "PATCH", body: { amount: v.amount, due_date: v.due_date } });
+        back();
+      });
+      $("#chargeDelete")?.addEventListener("click", async () => { if (!confirm("Delete this rent charge?")) return; try { await api(`/charges/${cid}/`, { method: "DELETE" }); back(); } catch (x) { notice($("#chargeForm"), x.message, false); } });
+    });
+  }
+
+  // ----- landlord: manager requests, add a listed manager, terminate a manager
+  const requestCard = (r) => `<article class="card-manager highlight"><div class="mgr-head"><div class="mgr-who"><span class="mgr-avatar">${initials(r.manager)}</span><div class="mgr-title"><b>${esc(r.manager)}</b><span>${esc(r.headline || "Property manager")} · ${r.experience} yrs</span></div></div><span class="status-badge badge-pending">Wants to manage ${esc(r.property)}</span></div>
+    <div class="mgr-grid"><div class="grid-cell"><small>Contact</small><b>${esc(r.phone || "—")}</b><span class="small text-muted">${esc(r.email)}</span></div><div class="grid-cell"><small>Service areas</small><b>${esc(r.areas || "—")}</b></div>
+    <div class="grid-cell"><small>Skills</small><div class="prop-tags">${(r.skills || []).map((x) => `<span class="prop-tag">${esc(x)}</span>`).join("")}</div></div></div>
+    ${r.message ? `<div class="mgr-activity"><i class="bi bi-chat-quote"></i> ${esc(r.message)}</div>` : ""}
+    <div class="mgr-actions"><span class="small text-muted">Asked ${fmt(r.created, true)}</span><div class="d-flex gap-2"><button class="btn btn-outline-earth btn-sm" data-mreq="${r.id}" data-act="declined">Decline</button><button class="btn btn-sage btn-sm" data-mreq="${r.id}" data-act="approved">Approve</button></div></div></article>`;
+  wrap("propertymanagerlist", async () => {
+    const list = await api("/manager-requests/"), sec = $("#managerDirectory")?.closest("section"); if (!sec) return;
+    sec.insertAdjacentHTML("beforebegin", `<section class="mt-5"><h2 class="section-heading mb-1">Managers asking to manage your apartments</h2><p class="page-sub">These managers saw an apartment of yours with no manager and asked to take it on.</p><div class="manager-list">${list.map(requestCard).join("") || '<p class="text-muted">No requests right now.</p>'}</div></section>`);
+  });
+  if (page === "propertymanagerlist") {
+    document.addEventListener("click", async (e) => {
+      const tm = e.target.closest("[data-terminate]"), as = e.target.closest("[data-assign]"), rq = e.target.closest("[data-mreq]");
+      if (rq) {
+        rq.disabled = true;
+        try { const r = await api(`/manager-requests/${rq.dataset.mreq}/`, { method: "PATCH", body: { status: rq.dataset.act } }); flash(esc(r.detail)); setTimeout(() => location.reload(), 1500); } catch (x) { flash(esc(x.message), false); rq.disabled = false; }
+      }
+      if (tm) {
+        const props = JSON.parse(tm.dataset.props || "[]"); $("#termModal")?.remove();
+        const m = modal("termModal", `Terminate ${esc(tm.dataset.name)}`, `<form id="termForm"><p class="small text-muted">They lose access to the properties you choose, and are told straight away.</p>
+          ${props.map((p) => `<div class="form-check"><input class="form-check-input" type="checkbox" value="${p.id}" id="tp${p.id}" checked><label class="form-check-label" for="tp${p.id}">${esc(p.name)}</label></div>`).join("")}
+          <div class="my-3"><label class="form-label">Reason <span class="text-muted">(optional, they will see it)</span></label><textarea class="form-control" name="reason" rows="2" maxlength="300"></textarea></div>
+          <button class="btn btn-sage w-100" type="submit" style="background:#8f3b2e;border-color:#8f3b2e">Terminate management</button></form>`);
+        new bootstrap.Modal(m).show();
+        onSubmit($("#termForm"), async (v) => {
+          const ids = $$('#termForm input[type=checkbox]:checked').map((i) => +i.value);
+          const r = await api(`/managers/${tm.dataset.terminate}/terminate/`, { method: "POST", body: { properties: ids, reason: v.reason } });
+          closeModal(m); flash(esc(r.detail)); setTimeout(() => location.reload(), 1500);
+        });
+      }
+      if (as) {
+        const props = await api("/properties/"); $("#assignModal")?.remove();
+        const m = modal("assignModal", `Add ${esc(as.dataset.name)} to a property`, `<form id="assignForm"><div class="mb-3"><label class="form-label">Property</label><select class="form-select" name="property" required><option value="">Choose a property…</option>${props.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div><p class="small text-muted">They are told straight away and can start managing it.</p><button class="btn btn-sage w-100" type="submit">Add manager</button></form>`);
+        new bootstrap.Modal(m).show();
+        onSubmit($("#assignForm"), async (v) => { const r = await api("/managers/assign/", { method: "POST", body: { manager: as.dataset.assign, property: v.property } }); closeModal(m); flash(esc(r.detail)); setTimeout(() => location.reload(), 1500); });
+      }
+    });
+  }
+
+  // ----- manager: ask to manage an apartment that has no manager
+  if (page === "findapartments") {
+    document.addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-req-prop]"); if (!b) return;
+      const msg = prompt("Add a short message for the landlord (optional):", ""); if (msg === null) return;
+      b.disabled = true;
+      try { await api("/manager-requests/", { method: "POST", body: { property: b.dataset.reqProp, message: msg } }); flash("Request sent. The landlord has been told and will review your profile."); setTimeout(() => location.reload(), 1500); }
+      catch (x) { flash(esc(x.message), false); b.disabled = false; }
+    });
+  }
 
   // ================================================== boot
   document.addEventListener("DOMContentLoaded", async () => {

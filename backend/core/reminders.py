@@ -24,7 +24,7 @@ def send_due_reminders():
         when = "today" if left == 0 else f"in {left} day{'s' if left != 1 else ''}"
         how = []
         if ps and ps.shortcode:
-            how.append(f"  M-Pesa PayBill {ps.shortcode}, account number {t.payment_ref}")
+            how.append(f"  M-Pesa Till number {ps.shortcode} (Lipa na M-Pesa, then Buy Goods and Services), or press Pay rent in Makazi Care")
         if ps and ps.bank_name:
             how.append(f"  Bank: {ps.bank_name}, {ps.bank_account_name}, account {ps.bank_account_number}, reference {t.payment_ref}")
         notify([t.user], f"Rent due {when}", f"KES {c.outstanding:,.0f} for {t.unit.name}, due {c.due_date:%d %b %Y}", "tenantpaypage.html")
@@ -37,6 +37,6 @@ def send_due_reminders():
             sent, failed = sent + ok, failed + (not ok)
         if sms.enabled() and t.user.phone:
             texts += sms.send_sms(t.user.phone, f"Makazi Care: rent of KES {c.outstanding:,.0f} for {t.unit.name} is due {when} ({c.due_date:%d %b})."
-                                  + (f" Pay via PayBill {ps.shortcode}, account {t.payment_ref}." if ps and ps.shortcode else ""))
+                                  + (f" Pay via Till {ps.shortcode} or press Pay rent in Makazi Care." if ps and ps.shortcode else ""))
         c.reminded_at = timezone.now(); c.save(update_fields=["reminded_at"])
     return {"sent": sent, "failed": failed, "sms": texts, "alerts": alerts}

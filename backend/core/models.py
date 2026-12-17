@@ -105,11 +105,15 @@ class Invite(models.Model):
 
 class PaymentSettings(models.Model):
     landlord = models.OneToOneField(User, on_delete=models.CASCADE, related_name="payment_settings")
-    shortcode = models.CharField(max_length=6, blank=True)
+    shortcode = models.CharField(max_length=10, blank=True)           # the landlord's Till number
     bank_name = models.CharField(max_length=80, blank=True)
     bank_account_name = models.CharField(max_length=120, blank=True)
     bank_account_number = models.CharField(max_length=40, blank=True)
     callback_token = models.CharField(max_length=32, default=new_token)
+    kind = models.CharField(max_length=7, default="till")
+    consumer_key = models.CharField(max_length=200, blank=True)       # optional: the landlord's own Daraja app (for phone prompts)
+    consumer_secret = models.CharField(max_length=200, blank=True)
+    passkey = models.CharField(max_length=250, blank=True)
 
 
 class RentCharge(models.Model):
@@ -244,6 +248,34 @@ class AuditLog(models.Model):
     actor_name = models.CharField(max_length=120, blank=True)
     action = models.CharField(max_length=80)
     target = models.CharField(max_length=200, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta: ordering = ["-created"]
+
+
+class RentAttempt(models.Model):
+    """One 'Pay rent' press: the prompt sent to the tenant's phone and how it ended."""
+    STATUS = [("pending", "Pending"), ("paid", "Paid"), ("failed", "Failed")]
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="attempts")
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    phone = models.CharField(max_length=15)
+    mode = models.CharField(max_length=5, default="test")            # "test" (simulated) or "live" (real M-Pesa prompt)
+    checkout_request_id = models.CharField(max_length=80, blank=True, db_index=True)
+    receipt = models.CharField(max_length=30, blank=True)
+    status = models.CharField(max_length=8, choices=STATUS, default="pending")
+    failure = models.CharField(max_length=120, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta: ordering = ["-created"]
+
+
+class ManagerRequest(models.Model):
+    """A property manager asking to manage an apartment that has no manager."""
+    STATUS = [("pending", "Pending"), ("approved", "Approved"), ("declined", "Declined")]
+    manager = models.ForeignKey(User, on_delete=models.CASCADE, related_name="management_requests")
+    property = models.ForeignKey(Property, on_delete=models.CASCADE, related_name="manager_requests")
+    message = models.TextField(blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="pending")
     created = models.DateTimeField(auto_now_add=True)
 
     class Meta: ordering = ["-created"]

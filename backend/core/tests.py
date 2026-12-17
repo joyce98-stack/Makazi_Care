@@ -143,3 +143,79 @@ class SubscriptionTests(Base):
         self.login(self.landlord)
         r = self.client.post("/api/properties/", {"name": "New", "location": "X", "types": [{"type": "Studio", "count": 1, "price": 1000}]}, format="json")
         self.assertEqual(r.status_code, 402)
+
+
+class RentPromptTests(Base):
+    def test_tenant_enters_phone_gets_prompt_and_approving_pays_rent(self):
+        c = self.charge(10); self.login(self.tenant.user)
+        r = self.client.post("/api/rent/pay/", {"phone": "0712345678", "amount": 10000}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["mode"], "test")
+        done = self.client.post(f"/api/rent/pay/{r.json()['id']}/confirm/", {"approve": True}, format="json").json()
+        self.assertEqual(done["status"], "paid")
+        c.refresh_from_db()
+        self.assertEqual(c.paid, Decimal("10000"))
+        self.assertTrue(Notification.objects.filter(user=self.landlord, title__contains="paid rent").exists())
+
+    def test_a_phone_number_is_required_and_must_be_valid(self):
+        self.charge(10); self.login(self.tenant.user)
+        self.assertEqual(self.client.post("/api/rent/pay/", {"amount": 5000}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/rent/pay/", {"phone": "12345", "amount": 5000}, format="json").status_code, 400)
+
+    def test_cancelled_prompt_charges_nothing(self):
+        c = self.charge(10); self.login(self.tenant.user)
+        r = self.client.post("/api/rent/pay/", {"phone": "0712345678", "amount": 10000}, format="json").json()
+        self.client.post(f"/api/rent/pay/{r['id']}/confirm/", {"approve": False}, format="json")
+        c.refresh_from_db()
+        self.assertEqual(c.paid, Decimal("0"))
+
+    def test_only_tenants_can_pay_rent(self):
+        self.login(self.landlord)
+        self.assertEqual(self.client.post("/api/rent/pay/", {"phone": "0712345678", "amount": 100}, format="json").status_code, 403)
+
+
+class ReportAndChargeTests(Base):
+    def test_tenant_with_no_charge_is_listed_as_unpaid(self):
+        self.login(self.landlord); today = timezone.localdate()
+        rows = self.client.get(f"/api/reports/payments/?month={today.month}&year={today.year}").json()["rows"]
+        self.assertEqual([r["status"] for r in rows], ["unbilled"])
+
+    def test_landlord_can_edit_a_charge_but_not_below_what_was_paid(self):
+        c = self.charge(10); c.paid = Decimal("4000"); c.save(); self.login(self.landlord)
+        self.assertEqual(self.client.patch(f"/api/charges/{c.id}/", {"amount": 12000}, format="json").status_code, 200)
+        self.assertEqual(self.client.patch(f"/api/charges/{c.id}/", {"amount": 1000}, format="json").status_code, 400)
+
+    def test_manager_cannot_edit_charges(self):
+        c = self.charge(10); self.login(self.manager)
+        self.assertEqual(self.client.patch(f"/api/charges/{c.id}/", {"amount": 1}, format="json").status_code, 403)
+
+    def test_till_number_can_be_seven_digits(self):
+        self.login(self.landlord)
+        r = self.client.put("/api/payment-settings/", {"shortCode": "5123456", "bankName": "", "bankAccountName": "", "bankAccountNumber": ""}, format="json")
+        self.assertEqual(r.status_code, 200)
+
+
+class ManagerFlowTests(Base):
+    def test_landlord_can_terminate_a_manager_and_the_manager_is_alerted(self):
+        self.login(self.landlord)
+        r = self.client.post(f"/api/managers/{self.manager.id}/terminate/", {"reason": "Contract ended"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(self.prop.managers.filter(pk=self.manager.pk).exists())
+        self.assertTrue(Notification.objects.filter(user=self.manager, title__contains="ended").exists())
+
+    def test_manager_can_ask_to_manage_only_an_apartment_without_a_manager(self):
+        free = Property.objects.create(owner=self.other, name="Free", location="X")
+        self.login(self.manager)
+        self.assertEqual(self.client.post("/api/manager-requests/", {"property": self.prop.id}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/manager-requests/", {"property": free.id}, format="json").status_code, 201)
+        rid = ManagerRequest.objects.get().id
+        self.login(self.other)
+        self.assertEqual(self.client.patch(f"/api/manager-requests/{rid}/", {"status": "approved"}, format="json").status_code, 200)
+        self.assertTrue(free.managers.filter(pk=self.manager.pk).exists())
+
+    def test_landlord_can_add_a_listed_manager_to_a_property(self):
+        lister = User.objects.create_user("listed@x.com", "Passw0rd-long-1", name="Lister", role="manager", listed=True)
+        self.login(self.landlord)
+        r = self.client.post("/api/managers/assign/", {"manager": lister.id, "property": self.prop.id}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(self.prop.managers.filter(pk=lister.pk).exists())
