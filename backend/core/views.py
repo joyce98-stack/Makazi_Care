@@ -480,10 +480,15 @@ def payment_settings(request):
         ps.bank_account_name, ps.bank_account_number = d.get("bankAccountName", "")[:120], d.get("bankAccountNumber", "")[:40]
         for src, dst in (("consumerKey", "consumer_key"), ("consumerSecret", "consumer_secret"), ("passkey", "passkey")):
             if (d.get(src) or "").strip(): setattr(ps, dst, d[src].strip()[:250])          # only replaced when something is typed
+        if "storeNumber" in d:
+            sn = str(d.get("storeNumber") or "").strip()
+            if sn and not (sn.isdigit() and 5 <= len(sn) <= 7): raise Bad("The store (head office) number must be 5 to 7 digits.")
+            ps.store_number = sn
         ps.save()
     return Response({"shortCode": ps.shortcode, "bankName": ps.bank_name, "bankAccountName": ps.bank_account_name,
                      "bankAccountNumber": ps.bank_account_number, "env": settings.MPESA_ENV, "kind": ps.kind,
                      "hasKeys": bool(ps.consumer_key and ps.consumer_secret and ps.passkey), "payMode": cfg("RENT_PAY_MODE", "test"),
+                     "storeNumber": ps.store_number, "liveChecks": live_checks(ps),
                      "daraja": bool(settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET),
                      "https": settings.PUBLIC_API_ORIGIN.startswith("https://"), **(urls_for(ps) if ps.shortcode else {})})
 
@@ -1400,8 +1405,12 @@ def rent_pay(request):
         if not (cfg("MPESA_SHORTCODE", "") and cfg("MPESA_PASSKEY", "")): raise Bad("Add the sandbox MPESA_SHORTCODE and MPESA_PASSKEY to backend/.env.")
         kw = dict(shortcode=settings.MPESA_SHORTCODE, passkey=settings.MPESA_PASSKEY, kind="paybill")
     else:
-        if not (ps.consumer_key and ps.consumer_secret and ps.passkey): raise Bad("Phone prompts are not switched on for this landlord yet. Please pay to the Till number or ask your landlord.")
-        kw = dict(shortcode=ps.shortcode, passkey=ps.passkey, kind="till", key=ps.consumer_key, secret=ps.consumer_secret)
+        own = bool(ps.consumer_key and ps.consumer_secret and ps.passkey)
+        shared = bool(cfg("RENT_USE_PLATFORM_KEYS", False) and settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET and cfg("MPESA_PASSKEY", ""))
+        if not (own or shared):
+            raise Bad("Phone prompts are not switched on for this landlord yet. Please pay to the Till number, or ask your landlord to add their Daraja keys.")
+        kw = dict(shortcode=ps.store_number or ps.shortcode, party_b=ps.shortcode, kind="till", passkey=ps.passkey if own else settings.MPESA_PASSKEY,
+                  key=ps.consumer_key if own else None, secret=ps.consumer_secret if own else None)
     a = RentAttempt.objects.create(tenant=t, amount=amount, phone=phone, mode="live")
     try:
         res = daraja.stk_push(phone, amount, t.payment_ref, "Rent", f"{settings.PUBLIC_API_ORIGIN}/api/pay/rent/{rent_secret()}/", **kw)
@@ -1579,3 +1588,16 @@ def manager_assign(request):
     notify([m], f"You were added to {p.name}", f"{u.name} chose you as a property manager.", "propertymanager.html")
     audit(u, "Assigned manager", f"{m.name} · {p.name}")
     return Response({"detail": f"{m.name} now manages {p.name} and has been told."})
+
+
+def live_checks(ps):
+    """A plain-English checklist of what real phone prompts still need."""
+    own = bool(ps.consumer_key and ps.consumer_secret and ps.passkey)
+    shared = bool(cfg("RENT_USE_PLATFORM_KEYS", False) and settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET and cfg("MPESA_PASSKEY", ""))
+    return [
+        {"ok": cfg("RENT_PAY_MODE", "test") == "live", "text": "Live mode is switched on (RENT_PAY_MODE=live in backend/.env)"},
+        {"ok": bool(ps.shortcode), "text": "Your Till number is saved below"},
+        {"ok": settings.MPESA_ENV == "production", "text": "Safaricom production is selected (MPESA_ENV=production). The sandbox never sends a prompt to a real phone"},
+        {"ok": own or shared, "text": "Your Daraja Consumer Key, Secret and Passkey are saved below (or RENT_USE_PLATFORM_KEYS=1 with your keys in .env)"},
+        {"ok": settings.PUBLIC_API_ORIGIN.startswith("https://"), "text": "A public HTTPS address is set (PUBLIC_API_ORIGIN) so Safaricom can confirm each payment"},
+    ]

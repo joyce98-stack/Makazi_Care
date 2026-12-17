@@ -1025,9 +1025,10 @@
     const head = $(".collection-panel-head h2"); if (head) head.textContent = "M-Pesa Till";
     const sub = $(".page-sub"); if (sub) sub.textContent = "Set the Till number tenants pay rent to, and the bank details they should use. Tenants can also press Pay rent to get a prompt on their phone.";
     form.insertAdjacentHTML("beforebegin", `<div class="alert ${s.payMode === "test" ? "alert-warning" : "alert-success"} py-2 small">${s.payMode === "test" ? "<b>Test mode is on.</b> Pay rent shows a simulated prompt and no real money moves. Switch to live mode (RENT_PAY_MODE=live) when you are ready." : "<b>Live mode.</b> Pay rent sends a real M-Pesa prompt to the tenant's phone."}</div>`);
+    form.insertAdjacentHTML("beforebegin", `<div class="mb-3 small"><b>To send real prompts to tenants' phones:</b><ul class="list-unstyled mb-0 mt-1">${(s.liveChecks || []).map((c) => `<li>${c.ok ? "✅" : "⬜"} ${esc(c.text)}</li>`).join("")}</ul></div>`);
     form.shortCode.insertAdjacentHTML("afterend", `<details class="mt-3"><summary class="small fw-semibold">Phone prompts for tenants (optional): your Daraja keys</summary>
       <p class="small text-muted mt-2">Needed only for real prompts. Get them from your Daraja app after Safaricom approves you to go live. Leave blank to keep what is saved.</p>
-      <input class="form-control mb-2" name="consumerKey" placeholder="Consumer Key" autocomplete="off"><input class="form-control mb-2" name="consumerSecret" type="password" placeholder="Consumer Secret" autocomplete="new-password">
+      <input class="form-control mb-2" name="storeNumber" value="${esc(s.storeNumber || "")}" placeholder="Store / Head Office number (if your Till has one)" inputmode="numeric"><input class="form-control mb-2" name="consumerKey" placeholder="Consumer Key" autocomplete="off"><input class="form-control mb-2" name="consumerSecret" type="password" placeholder="Consumer Secret" autocomplete="new-password">
       <input class="form-control mb-1" name="passkey" type="password" placeholder="Passkey" autocomplete="new-password"><p class="small mb-0 ${s.hasKeys ? "text-success" : "text-muted"}">${s.hasKeys ? "Keys saved." : "No keys saved yet."}</p></details>`);
   });
 

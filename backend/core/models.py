@@ -114,6 +114,7 @@ class PaymentSettings(models.Model):
     consumer_key = models.CharField(max_length=200, blank=True)       # optional: the landlord's own Daraja app (for phone prompts)
     consumer_secret = models.CharField(max_length=200, blank=True)
     passkey = models.CharField(max_length=250, blank=True)
+    store_number = models.CharField(max_length=10, blank=True)       # head office / store number of the Till (used by phone prompts)
 
 
 class RentCharge(models.Model):

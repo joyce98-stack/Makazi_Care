@@ -59,9 +59,9 @@ def simulate(shortcode, amount, ref, msisdn):
                                             "Amount": int(amount), "Msisdn": msisdn, "BillRefNumber": ref})
 
 
-def stk_push(phone, amount, reference, description, callback_url, shortcode=None, passkey=None, kind=None, key=None, secret=None):
+def stk_push(phone, amount, reference, description, callback_url, shortcode=None, passkey=None, kind=None, key=None, secret=None, party_b=None):
     """M-Pesa Express: a payment prompt pops up on the customer's phone.
-    kind="till" pays a Till number (Buy Goods); kind="paybill" pays a PayBill. Defaults come from .env (used for subscriptions)."""
+    kind="till" pays a Till number (Buy Goods): shortcode is then the store / head-office number and party_b the Till number. kind="paybill" pays a PayBill. Defaults come from .env (used for subscriptions)."""
     code = shortcode or settings.MPESA_SHORTCODE
     pk = passkey or settings.MPESA_PASSKEY
     ttype = {"till": "CustomerBuyGoodsOnline", "paybill": "CustomerPayBillOnline"}.get(kind) or getattr(settings, "MPESA_TRANSACTION_TYPE", "CustomerPayBillOnline")
@@ -69,5 +69,5 @@ def stk_push(phone, amount, reference, description, callback_url, shortcode=None
     password = base64.b64encode(f"{code}{pk}{ts}".encode()).decode()
     return _post("/mpesa/stkpush/v1/processrequest", {
         "BusinessShortCode": code, "Password": password, "Timestamp": ts, "TransactionType": ttype,
-        "Amount": int(amount), "PartyA": phone, "PartyB": code, "PhoneNumber": phone,
+        "Amount": int(amount), "PartyA": phone, "PartyB": party_b or code, "PhoneNumber": phone,
         "CallBackURL": callback_url, "AccountReference": reference[:12], "TransactionDesc": description[:13]}, key, secret)
