@@ -1464,7 +1464,7 @@ def rent_callback(request, secret):
 
 
 def match_by_phone(landlord, raw):
-    """Till payments carry no account number, so match the payer's phone to a tenant (plain or SHA-256 hashed number)."""
+    """Till payments carry no Account Number, so match the payer's phone to a tenant (plain or SHA-256 hashed number)."""
     import hashlib
     raw = str(raw or "").strip().lower()
     if not raw: return None
