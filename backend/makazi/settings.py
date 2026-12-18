@@ -52,21 +52,15 @@ TEMPLATES = [{
 }]
 WSGI_APPLICATION = "makazi.wsgi.application"
 
-if os.getenv("DB_ENGINE", "").lower() == "mysql":
-    DATABASES = {"default": {
-        "ENGINE": "django.db.backends.mysql",
-        "NAME": os.getenv("DB_NAME", "makazi"),
-        "USER": os.getenv("DB_USER", "root"),
-        "PASSWORD": os.getenv("DB_PASSWORD", ""),
-        "HOST": os.getenv("DB_HOST", "localhost"),
-        "PORT": os.getenv("DB_PORT", "3306"),
-        "OPTIONS": {"charset": "utf8mb4"},
-    }}
-else:
-    DATABASES = {"default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
-    }}
+DATABASES = {"default": {
+    "ENGINE": "django.db.backends.mysql",
+    "NAME": os.getenv("DB_NAME", "makazi"),
+    "USER": os.getenv("DB_USER", "root"),
+    "PASSWORD": os.getenv("DB_PASSWORD", ""),
+    "HOST": os.getenv("DB_HOST", "localhost"),
+    "PORT": os.getenv("DB_PORT", "3306"),
+    "OPTIONS": {"charset": "utf8mb4"},
+}}
 
 AUTH_USER_MODEL = "core.User"
 REST_FRAMEWORK = {
@@ -82,11 +76,11 @@ MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 MPESA_ENV = os.getenv("MPESA_ENV", "sandbox")
-MPESA_CONSUMER_KEY = os.getenv("T4dLeHpI68BDbzukfLQt18pk11MyHY2JLegBYdqyII2WbC9G", "")
-MPESA_CONSUMER_SECRET = os.getenv("qNLEPYPZoUkS6tX5IEgKcoIqksCoRyiu2sUx5iweU6iKU6kSd2rYC3cZiIqgijnQ", "")
-MPESA_SHORTCODE = os.getenv("174379", "")
-MPESA_PASSKEY = os.getenv("bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919", "")
-MPESA_CALLBACK_URL = os.getenv("https://climate-impeach-dish.ngrok-free.dev/api/mpesa/callback/", "")
+MPESA_CONSUMER_KEY = os.getenv("MPESA_CONSUMER_KEY", "")
+MPESA_CONSUMER_SECRET = os.getenv("MPESA_CONSUMER_SECRET", "")
+MPESA_SHORTCODE = os.getenv("MPESA_SHORTCODE", "")
+MPESA_PASSKEY = os.getenv("MPESA_PASSKEY", "")
+MPESA_CALLBACK_URL = os.getenv("MPESA_CALLBACK_URL", "")
 
 ADMIN_CODE = os.getenv("ADMIN_CODE", "")
 # Email (invitations, reminders, and password resets)
@@ -94,13 +88,15 @@ EMAIL_HOST = os.getenv("EMAIL_HOST", "smtp.gmail.com")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USE_TLS = True
 EMAIL_TIMEOUT = 20
-EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
-EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "").replace(" ", "")
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", f"Makazi Care <{EMAIL_HOST_USER}>" if EMAIL_HOST_USER else "Makazi Care <noreply@localhost>")
-if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
-    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-else:
-    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND",
+    "django.core.mail.backends.smtp.EmailBackend"
+    if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+    else "django.core.mail.backends.console.EmailBackend",
+)
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5500")
 REMINDER_DAYS = int(os.getenv("REMINDER_DAYS", "3"))

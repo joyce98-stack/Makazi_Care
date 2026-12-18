@@ -1,8 +1,11 @@
-"""Minimal Safaricom Daraja client: OAuth, C2B register-URL, (sandbox) simulate, and M-Pesa Express (STK push)."""
+"""Minimal Safaricom Daraja client: OAuth, C2B register-URL and (sandbox only) C2B simulate."""
 import base64
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
+
+import requests
 
 
 class DarajaError(Exception):
@@ -13,32 +16,22 @@ def _base():
     return "https://api.safaricom.co.ke" if settings.MPESA_ENV == "production" else "https://sandbox.safaricom.co.ke"
 
 
-def _requests():
+def _token():
     try:
-        import requests
-        return requests
-    except ImportError:
-        raise DarajaError("The 'requests' package is missing. Run: pip install requests")
-
-
-def _token(key=None, secret=None):
-    rq = _requests()
-    try:
-        r = rq.get(f"{_base()}/oauth/v1/generate", params={"grant_type": "client_credentials"},
-                   auth=(key or settings.MPESA_CONSUMER_KEY, secret or settings.MPESA_CONSUMER_SECRET), timeout=30)
-    except rq.RequestException as e:
+        r = requests.get(f"{_base()}/oauth/v1/generate", params={"grant_type": "client_credentials"},
+                         auth=(settings.MPESA_CONSUMER_KEY, settings.MPESA_CONSUMER_SECRET), timeout=30)
+    except requests.RequestException as e:
         raise DarajaError(f"Could not reach Safaricom: {e}")
     if r.status_code != 200:
-        raise DarajaError("Safaricom rejected the Consumer Key / Secret. Check MPESA_CONSUMER_KEY and MPESA_CONSUMER_SECRET in backend/.env (or the landlord's own keys).")
+        raise DarajaError("Safaricom rejected your Consumer Key / Secret. Check MPESA_CONSUMER_KEY and MPESA_CONSUMER_SECRET in backend/.env.")
     return r.json()["access_token"]
 
 
-def _post(path, body, key=None, secret=None):
-    rq = _requests()
-    token = _token(key, secret)
+def _post(path, body):
+    token = _token()
     try:
-        r = rq.post(_base() + path, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=30)
-    except rq.RequestException as e:
+        r = requests.post(_base() + path, json=body, headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    except requests.RequestException as e:
         raise DarajaError(f"Could not reach Safaricom: {e}")
     try:
         data = r.json()
@@ -50,24 +43,35 @@ def _post(path, body, key=None, secret=None):
 
 
 def register_urls(shortcode, confirmation_url, validation_url):
+    """Tell Safaricom where to send payment notifications for this PayBill."""
     return _post("/mpesa/c2b/v1/registerurl", {"ShortCode": shortcode, "ResponseType": "Completed",
                                                "ConfirmationURL": confirmation_url, "ValidationURL": validation_url})
 
 
 def simulate(shortcode, amount, ref, msisdn):
+    """Sandbox only: pretend a customer paid the PayBill."""
     return _post("/mpesa/c2b/v1/simulate", {"ShortCode": shortcode, "CommandID": "CustomerPayBillOnline",
                                             "Amount": int(amount), "Msisdn": msisdn, "BillRefNumber": ref})
 
 
-def stk_push(phone, amount, reference, description, callback_url, shortcode=None, passkey=None, kind=None, key=None, secret=None, party_b=None):
-    """M-Pesa Express: a payment prompt pops up on the customer's phone.
-    kind="till" pays a Till number (Buy Goods): shortcode is then the store / head-office number and party_b the Till number. kind="paybill" pays a PayBill. Defaults come from .env (used for subscriptions)."""
-    code = shortcode or settings.MPESA_SHORTCODE
-    pk = passkey or settings.MPESA_PASSKEY
-    ttype = {"till": "CustomerBuyGoodsOnline", "paybill": "CustomerPayBillOnline"}.get(kind) or getattr(settings, "MPESA_TRANSACTION_TYPE", "CustomerPayBillOnline")
-    ts = datetime.now().strftime("%Y%m%d%H%M%S")
-    password = base64.b64encode(f"{code}{pk}{ts}".encode()).decode()
-    return _post("/mpesa/stkpush/v1/processrequest", {
-        "BusinessShortCode": code, "Password": password, "Timestamp": ts, "TransactionType": ttype,
-        "Amount": int(amount), "PartyA": phone, "PartyB": party_b or code, "PhoneNumber": phone,
-        "CallBackURL": callback_url, "AccountReference": reference[:12], "TransactionDesc": description[:13]}, key, secret)
+def stk_push(phone, amount, account_reference, description, callback_url):
+    """Prompt a customer to authorize an M-Pesa payment for a subscription."""
+    shortcode, passkey = settings.MPESA_SHORTCODE, settings.MPESA_PASSKEY
+    if not shortcode or not passkey:
+        raise DarajaError("MPESA_SHORTCODE and MPESA_PASSKEY must be configured for online payments.")
+    timestamp = datetime.now(ZoneInfo(settings.TIME_ZONE)).strftime("%Y%m%d%H%M%S")
+    password = base64.b64encode(f"{shortcode}{passkey}{timestamp}".encode()).decode()
+    body = {
+        "BusinessShortCode": shortcode,
+        "Password": password,
+        "Timestamp": timestamp,
+        "TransactionType": settings.MPESA_TRANSACTION_TYPE,
+        "Amount": int(amount),
+        "PartyA": phone,
+        "PartyB": shortcode,
+        "PhoneNumber": phone,
+        "CallBackURL": callback_url,
+        "AccountReference": account_reference,
+        "TransactionDesc": description[:13],
+    }
+    return _post("/mpesa/stkpush/v1/processrequest", body)

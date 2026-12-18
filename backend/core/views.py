@@ -86,6 +86,21 @@ def session(u):
     return {"token": tok(u), "user": udict(u)}
 
 
+@api_view(["GET"])
+@permission_classes([AllowAny])
+@authentication_classes([])
+def api_overview(request):
+    return Response({
+        "name": "Makazi Care API",
+        "status": "online",
+        "endpoints": {
+            "login": "/api/auth/login/",
+            "properties": "/api/properties/",
+            "tenants": "/api/tenants/",
+        },
+    })
+
+
 # ------------------------------------------------------------------ auth
 def make_user(d, role, minlen=12, **extra):
     email, pw = (d.get("email") or "").strip().lower(), d.get("password") or ""
@@ -101,16 +116,9 @@ def make_user(d, role, minlen=12, **extra):
 @authentication_classes([])
 def login(request):
     d = request.data
-    email, pw = (d.get("email") or "").strip().lower(), d.get("password") or ""
-    labels = {"landlord": "Landlord", "manager": "Property manager", "tenant": "Tenant", "admin": "System admin"}
-    u = authenticate(request, username=email, password=pw)
-    if not u:
-        old = User.objects.filter(email__iexact=email).first()
-        if old and not old.is_active and old.check_password(pw):      # only said once the password is right
-            raise Bad("This account has been switched off. Please contact your landlord or property manager.")
-        raise Bad("Invalid email or password. Check both, or ask your landlord or administrator to reset your password.")
-    if d.get("role") and u.role != d["role"]:                          # the password was right, so it is safe to say which portal
-        raise Bad(f"This is a {labels.get(u.role, u.role)} account. Choose the \u201c{labels.get(u.role, u.role)}\u201d portal and sign in again.")
+    u = authenticate(request, username=(d.get("email") or "").strip().lower(), password=d.get("password") or "")
+    if not u or (d.get("role") and u.role != d["role"]):
+        raise Bad("Invalid email, password or portal.")
     return Response(session(u))
 
 
@@ -162,17 +170,16 @@ def me(request):
 @authentication_classes([])
 def forgot(request):
     u = User.objects.filter(email__iexact=(request.data.get("email") or "").strip()).first()
-    if not real_email():
-        if u:                                              # development: the link prints in the Django terminal
-            link = f"{settings.FRONTEND_URL}/password-reset.html?uid={urlsafe_base64_encode(force_bytes(u.pk))}&token={default_token_generator.make_token(u)}"
-            send_mail("Reset your Makazi Care password", f"Reset link: {link}", None, [u.email])
-        raise Bad("Email is not set up on this server yet, so a reset link cannot be sent. Please ask your landlord or administrator to reset your password for you.")
     if u:
         link = f"{settings.FRONTEND_URL}/password-reset.html?uid={urlsafe_base64_encode(force_bytes(u.pk))}&token={default_token_generator.make_token(u)}"
-        ok, reason = try_send("Reset your Makazi Care password", f"Hello {u.name},\n\nReset your password (link valid for one hour, single use):\n{link}\n\nIf you did not ask for this, ignore this email.", u.email)
-        if not ok:
-            raise Bad("We could not send the reset email right now. Please try again later, or ask your landlord or administrator to reset your password for you.")
-    return Response({"detail": "If the account exists, a reset link has been sent. Check your inbox and spam folder."})
+        subject, body = "Reset your Makazi Care password", f"Hello {u.name},\n\nReset your password (link valid for one hour, single use):\n{link}"
+        if real_email():
+            ok, reason = try_send(subject, body, u.email)
+            if not ok:
+                raise Bad("We could not send the reset email right now. Please try again later, or ask your landlord or administrator to help.")
+        else:
+            send_mail(subject, body, None, [u.email])      # no real email set up: the link prints in the Django terminal
+    return Response({"detail": "If the account exists, a reset link has been sent."})
 
 
 @api_view(["POST"])
@@ -220,24 +227,16 @@ def properties(request):
         types = [t for t in d.get("types", []) if t.get("type")]
         if not types: raise Bad("Add at least one house type.")
         check_capacity(u, sum(int(t.get("count") or 0) for t in types))
-        plan = []                                           # (house type, rent, unit name or None) for every unit to create
-        for t in types:
-            count, price = int(t.get("count") or 0), num(t.get("price"), "price")
-            if not 1 <= count <= 500: raise Bad("Counts must be between 1 and 500.")
-            names = [x.strip()[:60] for x in str(t.get("names") or "").replace("\n", ",").split(",") if x.strip()][:count]
-            plan += [(t["type"], price, names[i] if i < len(names) else None) for i in range(count)]
-        custom = [nm.lower() for _, _, nm in plan if nm]
-        if len(custom) != len(set(custom)): raise Bad("Two units have the same name. Each unit needs its own name.")
         with transaction.atomic():
             p = Property.objects.create(owner=u, name=d["name"].strip(), location=d["location"].strip(),
                                         category=d.get("category", "apartment"), photo=save_photo(d.get("photo")))
-            taken, k, base = set(custom), 0, ("H" if p.category == "house" else "U")
-            for typ, price, nm in plan:
-                if not nm:                                  # no name given: U1, U2, ... skipping any name already used
-                    k += 1
-                    while f"{base}{k}".lower() in taken: k += 1
-                    nm = f"{base}{k}"; taken.add(nm.lower())
-                Unit.objects.create(property=p, house_type=typ, rent=price, name=nm)
+            n = 0
+            for t in types:
+                count, price = int(t.get("count") or 0), num(t.get("price"), "price")
+                if not 1 <= count <= 500: raise Bad("Counts must be between 1 and 500.")
+                for _ in range(count):
+                    n += 1
+                    Unit.objects.create(property=p, house_type=t["type"], rent=price, name=("H" if p.category == "house" else "U") + str(n))
         audit(u, "Added property", p.name)
         return Response(prop_dict(property_qs(u).get(pk=p.pk)), status=201)
     return Response([prop_dict(p) for p in property_qs(u)])
@@ -279,7 +278,6 @@ def tenant_home(request):
         "photo": unit.property.photo if unit else "", "unit": unit.name if unit else "", "house_type": unit.house_type if unit else "",
         "move_in": t.move_in.isoformat() if t else "", "rent": float(unit.rent) if unit else 0,
         "due_date": charge.due_date.isoformat() if charge else "", "balance": float(charge.outstanding) if charge else 0,
-        "owed": float(sum((c.outstanding for c in t.charges.all()), Decimal("0"))) if t else 0, "pay_mode": cfg("RENT_PAY_MODE", "test"),
         "manager": mgr.name if mgr else "", "manager_email": mgr.email if mgr else "", "manager_phone": mgr.phone if mgr else "", "manager_id": mgr.id if mgr else None,
         "landlord": unit.property.owner.name if unit else "", "landlord_id": unit.property.owner_id if unit else None, "landlord_email": unit.property.owner.email if unit else "", "landlord_phone": unit.property.owner.phone if unit else "",
         "shortcode": ps.shortcode if ps else "", "bank_name": ps.bank_name if ps else "",
@@ -404,7 +402,7 @@ def managers(request):
         ps = m.managed_properties.filter(pk__in=props_for(request.user))
         out.append({"id": m.id, "name": m.name, "email": m.email, "phone": m.phone, "since": m.date_joined.isoformat(),
                     "last_login": m.last_login.isoformat() if m.last_login else "",
-                    "properties": [{"id": p.id, "name": p.name, "units": p.units.count()} for p in ps]})
+                    "properties": [{"name": p.name, "units": p.units.count()} for p in ps]})
     units = sum(p.units.count() for p in props_for(request.user))
     covered = sum(p.units.count() for p in props_for(request.user).filter(managers__isnull=False).distinct())
     return Response({"managers": out, "units": units, "covered": covered,
@@ -474,21 +472,13 @@ def payment_settings(request):
     if request.method == "PUT":
         d = request.data
         code = str(d.get("shortCode", "")).strip()
-        if not (code.isdigit() and 5 <= len(code) <= 7): raise Bad("Your Till number must be 5 to 7 digits.")
-        if code != ps.shortcode: ps.callback_token = new_token()     # a new PayBill number needs new private URLs
-        ps.shortcode, ps.kind, ps.bank_name = code, "till", d.get("bankName", "")[:80]
+        if not (code.isdigit() and 5 <= len(code) <= 7): raise Bad("Till number must contain 5 to 7 digits.")
+        if code != ps.shortcode: ps.callback_token = new_token()
+        ps.shortcode, ps.bank_name = code, d.get("bankName", "")[:80]
         ps.bank_account_name, ps.bank_account_number = d.get("bankAccountName", "")[:120], d.get("bankAccountNumber", "")[:40]
-        for src, dst in (("consumerKey", "consumer_key"), ("consumerSecret", "consumer_secret"), ("passkey", "passkey")):
-            if (d.get(src) or "").strip(): setattr(ps, dst, d[src].strip()[:250])          # only replaced when something is typed
-        if "storeNumber" in d:
-            sn = str(d.get("storeNumber") or "").strip()
-            if sn and not (sn.isdigit() and 5 <= len(sn) <= 7): raise Bad("The store (head office) number must be 5 to 7 digits.")
-            ps.store_number = sn
         ps.save()
     return Response({"shortCode": ps.shortcode, "bankName": ps.bank_name, "bankAccountName": ps.bank_account_name,
-                     "bankAccountNumber": ps.bank_account_number, "env": settings.MPESA_ENV, "kind": ps.kind,
-                     "hasKeys": bool(ps.consumer_key and ps.consumer_secret and ps.passkey), "payMode": cfg("RENT_PAY_MODE", "test"),
-                     "storeNumber": ps.store_number, "liveChecks": live_checks(ps),
+                     "bankAccountNumber": ps.bank_account_number, "env": settings.MPESA_ENV,
                      "daraja": bool(settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET),
                      "https": settings.PUBLIC_API_ORIGIN.startswith("https://"), **(urls_for(ps) if ps.shortcode else {})})
 
@@ -525,8 +515,7 @@ def c2b_confirmation(request, token):
     if ps.shortcode and str(d.get("BusinessShortCode", ps.shortcode)) != ps.shortcode:
         return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
     trans = str(d.get("TransID", "")).strip()
-    t = (Tenant.objects.filter(payment_ref=str(d.get("BillRefNumber", "")).strip().upper(), unit__property__owner=ps.landlord).first()
-         or match_by_phone(ps.landlord, d.get("MSISDN")))
+    t = Tenant.objects.filter(payment_ref=str(d.get("BillRefNumber", "")).strip().upper(), unit__property__owner=ps.landlord).first()
     if trans and not t:
         logging.getLogger(__name__).warning("C2B payment %s has an unknown account reference %r", trans, d.get("BillRefNumber"))
     if trans and t and not Payment.objects.filter(receipt=trans).exists():
@@ -544,26 +533,23 @@ def c2b_confirmation(request, token):
     return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
 
 
-def month_rows(u, month, year, include_unbilled=False):
-    tenants = tenants_for(u).filter(unit__isnull=False)
-    qs = RentCharge.objects.filter(tenant__in=tenants, month=month, year=year).select_related("tenant__user", "tenant__unit__property")
-    rows, billed = [], set()
+def month_rows(u, month, year):
+    qs = RentCharge.objects.filter(tenant__in=tenants_for(u), month=month, year=year).select_related("tenant__user", "tenant__unit__property")
+    rows = []
     for c in qs:
-        billed.add(c.tenant_id)
         p = c.payments.first()
-        st = "paid" if c.outstanding <= 0 else ("overdue" if c.overdue else ("partial" if c.paid > 0 else "pending"))
-        rows.append({"id": c.id, "charge_id": c.id, "tenant_id": c.tenant_id, "tenant": c.tenant.user.name, "email": c.tenant.user.email,
-                     "unit": c.tenant.unit.name, "property": c.tenant.unit.property.name, "property_id": c.tenant.unit.property_id,
+        st = "paid" if c.outstanding <= 0 else ("overdue" if c.overdue else "pending")
+        rows.append({"id": c.id, "tenant": c.tenant.user.name, "email": c.tenant.user.email, "unit": c.tenant.unit.name if c.tenant.unit else "",
+                     "property": c.tenant.unit.property.name if c.tenant.unit else "", "property_id": c.tenant.unit.property_id if c.tenant.unit else None,
                      "amount": float(c.amount), "paid": float(c.paid), "due": c.due_date.isoformat(), "status": st,
                      "paid_at": p.paid_at.isoformat() if p else "", "method": p.method if p else ""})
-    if include_unbilled:                                 # tenants with no rent charge yet for this month still show up as unpaid
-        end = date(year, month, calendar.monthrange(year, month)[1])
-        for t in tenants.select_related("user", "unit__property"):
-            if t.pk not in billed and t.move_in <= end:
-                rows.append({"id": None, "charge_id": None, "tenant_id": t.pk, "tenant": t.user.name, "email": t.user.email, "unit": t.unit.name,
-                             "property": t.unit.property.name, "property_id": t.unit.property_id, "amount": float(t.unit.rent), "paid": 0.0,
-                             "due": "", "status": "unbilled", "paid_at": "", "method": ""})
-    rows.sort(key=lambda r: (r["property"], r["unit"]))
+    charged_ids = {c.tenant_id for c in qs}
+    for tenant in tenants_for(u).filter(unit__isnull=False).exclude(id__in=charged_ids).select_related("user", "unit__property"):
+        unit = tenant.unit
+        rows.append({"id": None, "tenant": tenant.user.name, "email": tenant.user.email,
+                     "unit": unit.name if unit else "", "property": unit.property.name if unit else "",
+                     "property_id": unit.property_id if unit else None, "amount": 0.0, "paid": 0.0,
+                     "due": "", "status": "unbilled", "paid_at": "", "method": ""})
     return rows
 
 
@@ -572,7 +558,7 @@ def payment_report(request):
     need(request.user, *STAFF)
     today = timezone.localdate()
     month, year = int(request.GET.get("month") or today.month), int(request.GET.get("year") or today.year)
-    rows = month_rows(request.user, month, year, include_unbilled=True)
+    rows = month_rows(request.user, month, year)
     exp, col = sum(r["amount"] for r in rows), sum(r["paid"] for r in rows)
     trend = []
     for m in range(1, 13):
@@ -724,18 +710,16 @@ def maintenance_update(request, pk):
     return Response(maint_dict(m))
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
 def marketplace(request):
     """Managers browse apartments, their landlords, and whether each already has a manager."""
     need(request.user, "manager", "admin")
     out = []
-    mine = {r.property_id: r.status for r in ManagerRequest.objects.filter(manager=request.user)}
     for p in Property.objects.select_related("owner").prefetch_related("units__tenants", "managers"):
         d = prop_dict(p)
         d.pop("managers", None); d.pop("unit_list", None)          # do not expose other managers' names
         d["landlord"] = {"name": p.owner.name, "email": p.owner.email, "phone": p.owner.phone}
         d["status"] = "yours" if request.user in p.managers.all() else ("managed" if p.managers.all() else "open")
-        d["my_request"] = mine.get(p.id, "")
         out.append(d)
     return Response(out)
 
@@ -1210,19 +1194,9 @@ def property_add_units(request, pk):
     count, price = int(d.get("count") or 0), num(d.get("price"), "price")
     if not 1 <= count <= 500 or not (d.get("type") or "").strip(): raise Bad("Enter a house type and a number of units between 1 and 500.")
     check_capacity(u, count)
-    names = [x.strip()[:60] for x in str(d.get("names") or "").replace("\n", ",").split(",") if x.strip()][:count]
-    taken = {x.name.lower() for x in p.units.all()}
-    if len({n.lower() for n in names}) != len(names) or any(n.lower() in taken for n in names):
-        raise Bad("A unit with one of those names already exists in this property. Each unit needs its own name.")
-    taken |= {n.lower() for n in names}
-    k, base = p.units.count(), ("H" if p.category == "house" else "U")
-    for i in range(count):
-        if i < len(names): nm = names[i]
-        else:
-            k += 1
-            while f"{base}{k}".lower() in taken: k += 1
-            nm = f"{base}{k}"; taken.add(nm.lower())
-        Unit.objects.create(property=p, house_type=d["type"].strip(), rent=price, name=nm)
+    start = p.units.count()
+    for i in range(1, count + 1):
+        Unit.objects.create(property=p, house_type=d["type"].strip(), rent=price, name=("H" if p.category == "house" else "U") + str(start + i))
     audit(u, "Added units", f"{count} to {p.name}")
     return Response({"detail": f"{count} unit(s) added."}, status=201)
 
@@ -1238,14 +1212,10 @@ def unit_detail(request, pk):
         return Response({"detail": "Unit deleted."})
     d = request.data
     if "rent" in d: x.rent = num(d["rent"], "rent")
-    if (d.get("name") or "").strip():
-        new = d["name"].strip()[:60]
-        if x.property.units.exclude(pk=x.pk).filter(name__iexact=new).exists(): raise Bad(f"Another unit in this property is already called {new}.")
-        x.name = new
+    if (d.get("name") or "").strip(): x.name = d["name"].strip()
     if "house_type" in d: x.house_type = (d["house_type"] or "")[:40]
     x.save(); audit(u, "Edited unit", str(x))
-    n = RentCharge.objects.filter(tenant__unit=x, paid=0).update(amount=x.rent) if (d.get("apply_unpaid") and "rent" in d) else 0
-    return Response({"detail": "Unit updated." + (f" {n} unpaid rent charge(s) now use the new rent." if n else " The new rent applies to rent charges you create from now on.")})
+    return Response({"detail": "Unit updated. New rent applies to charges you create from now on."})
 
 
 @api_view(["PATCH"])
@@ -1275,10 +1245,32 @@ def tenant_moveout(request, pk):
     return Response({"detail": f"{t.user.name} has been moved out. Their payment history is kept."})
 
 
+@api_view(["POST"])
+def create_charge(request):
+    need(request.user, "landlord")
+    d = request.data
+    tenant = Tenant.objects.select_related("unit__property", "user").filter(pk=d.get("tenant") or 0, unit__property__owner=request.user).first()
+    if not tenant:
+        raise Bad("Tenant not found.")
+    month, year = int(d.get("month") or 0), int(d.get("year") or 0)
+    if not 1 <= month <= 12:
+        raise Bad("Invalid month.")
+    due = day(d.get("due_date"), "due date")
+    amount = num(d.get("amount"), "amount")
+    if amount <= 0:
+        raise Bad("Amount must be greater than zero.")
+    c, created = RentCharge.objects.update_or_create(
+        tenant=tenant, month=month, year=year,
+        defaults={"amount": amount, "due_date": due},
+    )
+    return Response({"id": c.id, "created": created}, status=201 if created else 200)
+
+
 # ================================================================== record a cash / bank payment, statement, audit log
 @api_view(["POST"])
 def record_payment(request):
     u = request.user; need(u, "landlord", "manager"); need_scope(u, "full")
+
     d = request.data
     t = tenants_for(u).filter(pk=d.get("tenant") or 0).first()
     if not t: raise Bad("Choose a tenant.")
@@ -1322,218 +1314,75 @@ def admin_audit(request):
     return Response([{"when": a.created.isoformat(), "who": a.actor_name, "action": a.action, "target": a.target} for a in AuditLog.objects.all()[:100]])
 
 
+@api_view(["POST"])
+def rent_prompt(request):
+    need(request.user, "tenant")
+    t = Tenant.objects.filter(user=request.user).select_related("unit__property").first()
+    if not t or not t.unit:
+        raise Bad("You do not have an assigned unit.")
+    phone = msisdn(request.data.get("phone"))
+    amount = num(request.data.get("amount"), "amount")
+    if amount <= 0:
+        raise Bad("Enter an amount greater than zero.")
+    attempt = RentAttempt.objects.create(tenant=t, amount=amount, phone=phone, mode="test")
+    return Response({"id": attempt.id, "mode": "test", "status": attempt.status, "amount": float(amount)}, status=201)
+
+
 @api_view(["GET", "POST"])
-def admin_email(request):
-    """Admin: see whether email is set up, and send yourself a test message that reports the exact problem."""
-    need(request.user, "admin")
-    user = getattr(settings, "EMAIL_HOST_USER", "")
-    info = {"configured": real_email(), "host": getattr(settings, "EMAIL_HOST", ""), "port": getattr(settings, "EMAIL_PORT", ""),
-            "user": (user[:2] + "***" + user[user.find("@"):]) if "@" in user else (user[:2] + "***" if user else "(not set)"),
-            "has_password": bool(getattr(settings, "EMAIL_HOST_PASSWORD", "")), "from": getattr(settings, "DEFAULT_FROM_EMAIL", ""), "frontend_url": settings.FRONTEND_URL}
+def rent_prompt_confirm(request, pk):
+    need(request.user, "tenant")
+    attempt = RentAttempt.objects.filter(pk=pk, tenant__user=request.user).first()
+    if not attempt:
+        raise Bad("Payment prompt not found.")
     if request.method == "GET":
-        return Response(info)
-    if not real_email():
-        return Response({**info, "ok": False, "reason": "Email is not set up. Add EMAIL_HOST_USER and EMAIL_HOST_PASSWORD to backend/.env, then restart the server."})
-    ok, reason = try_send("Makazi Care test email", "If you can read this, email is working and tenants and managers will receive their login details.", request.user.email)
-    return Response({**info, "ok": ok, "reason": reason, "sent_to": request.user.email})
-
-
-@api_view(["GET"])
-@permission_classes([AllowAny])
-@authentication_classes([])
-def api_overview(request):
-    """A friendly page for /api/ so opening it in a browser shows that the backend is running."""
-    return Response({"name": "Makazi Care API", "status": "running",
-                     "open_the_website_at": f"{settings.FRONTEND_URL}/landingpage.html"})
-
-
-# ================================================================== tenant "Pay rent": a prompt on the tenant's own phone
-def rent_secret():
-    import hashlib
-    return hashlib.sha256(("rent:" + settings.SECRET_KEY).encode()).hexdigest()[:24]
-
-
-def outstanding_total(t):
-    return sum((c.outstanding for c in t.charges.all()), Decimal("0"))
-
-
-def allocate(t, amount, receipt, method, phone=""):
-    """Put money against the tenant's oldest unpaid rent first, and record the payment."""
-    left, first = Decimal(amount), None
+        return Response({"id": attempt.id, "mode": attempt.mode, "status": attempt.status, "amount": float(attempt.amount)})
+    if attempt.status != "pending":
+        return Response({"id": attempt.id, "mode": attempt.mode, "status": attempt.status, "amount": float(attempt.amount)})
+    if not bool(request.data.get("approve")):
+        attempt.status, attempt.failure = "failed", "Cancelled by tenant"
+        attempt.save()
+        return Response({"id": attempt.id, "mode": attempt.mode, "status": "cancelled", "amount": float(attempt.amount)})
+    left, first = attempt.amount, None
     with transaction.atomic():
-        for c in t.charges.select_for_update().order_by("year", "month"):
-            if left <= 0: break
+        for c in attempt.tenant.charges.select_for_update().order_by("year", "month"):
+            if left <= 0:
+                break
             take = min(left, c.outstanding)
             if take > 0:
-                c.paid += take; c.save(); left -= take; first = first or c
-        return Payment.objects.create(tenant=t, charge=first, amount=Decimal(amount), method=method, receipt=receipt, payer_phone=(phone or "")[:20])
+                c.paid += take
+                c.save()
+                left -= take
+                first = first or c
+        attempt.status = "paid"
+        attempt.receipt = "TEST-" + uuid.uuid4().hex[:10].upper()
+        attempt.save()
+        Payment.objects.create(tenant=attempt.tenant, charge=first, amount=attempt.amount,
+                               method="mpesa", receipt=attempt.receipt, payer_phone=attempt.phone)
+    landlord = attempt.tenant.unit.property.owner
+    notify([landlord], "Tenant paid rent", f"{attempt.tenant.user.name} paid KES {attempt.amount:,.0f}", "paymentreport.html")
+    return Response({"id": attempt.id, "mode": attempt.mode, "status": "paid", "amount": float(attempt.amount), "receipt": attempt.receipt})
 
 
-def finish_attempt(a, receipt, method):
-    if a.status != "pending": return
-    t = a.tenant
-    if not Payment.objects.filter(receipt=receipt).exists():      # Safaricom may repeat a callback: never count twice
-        allocate(t, a.amount, receipt, method, a.phone)
-    a.status, a.receipt = "paid", receipt
-    a.save()
-    notify([t.user], "Rent payment received", f"KES {a.amount:,.0f} · receipt {receipt}", "tenantreceipts.html")
-    for st in staff_of(t):
-        notify([st], f"{t.user.name} paid rent", f"KES {a.amount:,.0f} · {t.unit.name if t.unit else ''}", "paymentreport.html" if st.role == "landlord" else "pmpaymentreport.html")
-
-
-@api_view(["POST"])
-def rent_pay(request):
-    need(request.user, "tenant")
-    t = Tenant.objects.filter(user=request.user).select_related("unit__property__owner").first()
-    if not t or not t.unit: raise Bad("You are not assigned to a unit yet, so there is no rent to pay.")
-    d = request.data
-    phone = msisdn(d.get("phone"))                                # the tenant types the number that should get the prompt
-    amount = num(d.get("amount") or outstanding_total(t), "amount")
-    if amount < 1: raise Bad("There is no rent due right now. Enter an amount of at least KES 1 to pay in advance.")
-    if amount > 150000: raise Bad("M-Pesa allows up to KES 150,000 per payment. Please pay in parts.")
-    owner = t.unit.property.owner
-    ps = PaymentSettings.objects.filter(landlord=owner).first()
-    test = cfg("RENT_PAY_MODE", "test") == "test"
-    payee = f"{owner.name} (Till {ps.shortcode})" if ps and ps.shortcode else owner.name
-    if test:                                                      # simulated prompt, no real money: for testing and demos
-        a = RentAttempt.objects.create(tenant=t, amount=amount, phone=phone, mode="test")
-        return Response({"id": a.id, "mode": "test", "amount": float(amount), "phone": phone, "payee": payee}, status=201)
-    if not (ps and ps.shortcode): raise Bad("Your landlord has not set up a Till number yet.")
-    if not settings.PUBLIC_API_ORIGIN.startswith("https://"):
-        raise Bad("Safaricom needs a public HTTPS address to confirm payments. Set PUBLIC_API_ORIGIN in backend/.env.")
-    if settings.MPESA_ENV == "sandbox":                           # the sandbox only works with Safaricom's own test shortcode
-        if not (cfg("MPESA_SHORTCODE", "") and cfg("MPESA_PASSKEY", "")): raise Bad("Add the sandbox MPESA_SHORTCODE and MPESA_PASSKEY to backend/.env.")
-        kw = dict(shortcode=settings.MPESA_SHORTCODE, passkey=settings.MPESA_PASSKEY, kind="paybill")
-    else:
-        own = bool(ps.consumer_key and ps.consumer_secret and ps.passkey)
-        shared = bool(cfg("RENT_USE_PLATFORM_KEYS", False) and settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET and cfg("MPESA_PASSKEY", ""))
-        if not (own or shared):
-            raise Bad("Phone prompts are not switched on for this landlord yet. Please pay to the Till number, or ask your landlord to add their Daraja keys.")
-        kw = dict(shortcode=ps.store_number or ps.shortcode, party_b=ps.shortcode, kind="till", passkey=ps.passkey if own else settings.MPESA_PASSKEY,
-                  key=ps.consumer_key if own else None, secret=ps.consumer_secret if own else None)
-    a = RentAttempt.objects.create(tenant=t, amount=amount, phone=phone, mode="live")
-    try:
-        res = daraja.stk_push(phone, amount, t.payment_ref, "Rent", f"{settings.PUBLIC_API_ORIGIN}/api/pay/rent/{rent_secret()}/", **kw)
-    except daraja.DarajaError as e:
-        a.status, a.failure = "failed", str(e)[:120]; a.save()
-        raise Bad(str(e))
-    a.checkout_request_id = res.get("CheckoutRequestID", "")
-    if not a.checkout_request_id:
-        a.status, a.failure = "failed", str(res.get("errorMessage") or res.get("ResponseDescription") or "Safaricom did not accept the request")[:120]; a.save()
-        raise Bad(a.failure)
-    a.save()
-    return Response({"id": a.id, "mode": "live", "amount": float(amount), "phone": phone, "payee": payee}, status=201)
-
-
-@api_view(["GET"])
-def rent_pay_status(request, pk):
-    need(request.user, "tenant")
-    a = RentAttempt.objects.filter(pk=pk, tenant__user=request.user).first()
-    if not a: raise Bad("Payment not found.")
-    return Response({"status": a.status, "failure": a.failure, "receipt": a.receipt})
-
-
-@api_view(["POST"])
-def rent_pay_confirm(request, pk):
-    """Test mode only: stands in for the tenant entering their PIN on the phone."""
-    need(request.user, "tenant")
-    a = RentAttempt.objects.filter(pk=pk, tenant__user=request.user).first()
-    if not a or a.mode != "test": raise Bad("Payment not found.")
-    if a.status == "pending":
-        if request.data.get("approve"): finish_attempt(a, "TEST" + uuid.uuid4().hex[:8].upper(), "test")
-        else:
-            a.status, a.failure = "failed", "You cancelled the payment."; a.save()
-    return Response({"status": a.status, "failure": a.failure, "receipt": a.receipt})
-
-
-@api_view(["POST"])
-@permission_classes([AllowAny])
-@authentication_classes([])
-def rent_callback(request, secret):
-    """Safaricom reports whether the tenant approved the prompt."""
-    if secret != rent_secret(): return Response({"detail": "Not found"}, status=404)
-    cb = (request.data.get("Body") or {}).get("stkCallback") or {}
-    a = RentAttempt.objects.filter(checkout_request_id=cb.get("CheckoutRequestID") or "-").first()
-    if a and a.status == "pending":
-        if cb.get("ResultCode") == 0:
-            items = {i.get("Name"): i.get("Value") for i in (cb.get("CallbackMetadata") or {}).get("Item", [])}
-            finish_attempt(a, str(items.get("MpesaReceiptNumber") or "") [:30] or "MP" + uuid.uuid4().hex[:8].upper(), "mpesa")
-        else:
-            a.status, a.failure = "failed", str(cb.get("ResultDesc", ""))[:120]; a.save()
-    return Response({"ResultCode": 0, "ResultDesc": "Accepted"})
-
-
-def match_by_phone(landlord, raw):
-    """Till payments carry no Account Number, so match the payer's phone to a tenant (plain or SHA-256 hashed number)."""
-    import hashlib
-    raw = str(raw or "").strip().lower()
-    if not raw: return None
-    for t in Tenant.objects.filter(unit__property__owner=landlord).select_related("user"):
-        ph = re.sub(r"\D", "", t.user.phone or "")
-        if len(ph) == 10 and ph.startswith("0"): ph = "254" + ph[1:]
-        elif len(ph) == 9: ph = "254" + ph
-        if len(ph) == 12 and (raw.endswith(ph[-9:]) or hashlib.sha256(ph.encode()).hexdigest() == raw):
-            return t
-    return None
-
-
-# ================================================================== landlord: edit rent charges per unit
 @api_view(["PATCH", "DELETE"])
 def charge_detail(request, pk):
-    u = request.user; need(u, "landlord")
-    c = RentCharge.objects.filter(pk=pk, tenant__unit__property__owner=u).select_related("tenant__user", "tenant__unit").first()
-    if not c: raise Bad("Rent charge not found.")
-    label = f"{c.tenant.user.name} · {calendar.month_name[c.month]} {c.year}"
+    c = RentCharge.objects.select_related("tenant__unit__property", "tenant__user").filter(pk=pk).first()
+    if not c:
+        raise Bad("Charge not found.")
+    need(request.user, "landlord")
+    if c.tenant.unit and c.tenant.unit.property.owner_id != request.user.id:
+        raise Bad("Charge not found.")
     if request.method == "DELETE":
-        if c.paid > 0: raise Bad("This charge already has a payment, so it cannot be deleted. Reduce the amount instead.")
-        c.delete(); audit(u, "Deleted rent charge", label)
-        return Response({"detail": "Rent charge deleted."})
+        c.delete()
+        return Response({"detail": "Charge deleted."})
     d = request.data
-    if "amount" in d:
-        amt = num(d["amount"], "amount")
-        if amt < c.paid: raise Bad(f"KES {c.paid:,.0f} has already been paid on this charge, so the amount cannot be lower than that.")
-        c.amount = amt
+    amount = num(d.get("amount", c.amount), "amount")
+    if amount < c.paid:
+        raise Bad("Charge cannot be below the amount already paid.")
+    c.amount = amount
     if d.get("due_date"):
-        c.due_date = day(d["due_date"], "due date"); c.reminded_at = None
+        c.due_date = day(d["due_date"], "due date")
     c.save()
-    notify([c.tenant.user], f"Your rent for {calendar.month_name[c.month]} {c.year} was updated", f"Amount KES {c.amount:,.0f}, due {c.due_date:%d %b %Y}", "tenantpaypage.html")
-    audit(u, "Edited rent charge", f"{label} · KES {c.amount:,.0f}")
-    return Response({"detail": "Rent charge updated and the tenant was told."})
-
-
-@api_view(["POST"])
-def charge_create(request):
-    u = request.user; need(u, "landlord"); ensure_active(u)
-    d = request.data
-    t = tenants_for(u).filter(pk=d.get("tenant") or 0, unit__isnull=False).select_related("unit", "user").first()
-    if not t: raise Bad("Tenant not found.")
-    month, year = int(d.get("month") or 0), int(d.get("year") or 0)
-    if not 1 <= month <= 12: raise Bad("Month must be 1 to 12.")
-    amount, due = num(d.get("amount") or t.unit.rent, "amount"), day(d.get("due_date"), "due date")
-    c, made = RentCharge.objects.get_or_create(tenant=t, month=month, year=year, defaults={"due_date": due, "amount": amount})
-    if not made: raise Bad("This tenant already has a rent charge for that month. Edit it instead.")
-    notify([t.user], f"Rent for {calendar.month_name[month]} {year}", f"KES {amount:,.0f}, due {due:%d %b %Y}", "tenantpaypage.html")
-    audit(u, "Created rent charge", f"{t.user.name} · {calendar.month_name[month]} {year}")
-    return Response({"id": c.id}, status=201)
-
-
-# ================================================================== managers: terminate, ask to manage, assign
-@api_view(["POST"])
-def manager_terminate(request, pk):
-    u = request.user; need(u, "landlord")
-    m = User.objects.filter(pk=pk, role="manager").first()
-    props = list(Property.objects.filter(owner=u, managers=m)) if m else []
-    if not props: raise Bad("That manager is not assigned to any of your properties.")
-    ids = [int(i) for i in (request.data.get("properties") or [])]
-    if ids: props = [p for p in props if p.pk in ids]
-    if not props: raise Bad("Choose at least one property.")
-    for p in props: p.managers.remove(m)
-    names, reason = ", ".join(p.name for p in props), (request.data.get("reason") or "").strip()[:300]
-    body = f"{u.name} has ended your management of {names}." + (f" Reason: {reason}" if reason else "")
-    notify([m], f"Your management of {names} has ended", body, "findapartments.html")
-    if real_email(): try_send("Your management of a property has ended", f"Hello {m.name},\n\n{body}\n\nMakazi Care", m.email)
-    audit(u, "Terminated manager", f"{m.name} · {names}")
-    return Response({"detail": f"{m.name} no longer manages {names}, and has been told."})
+    return Response({"id": c.id, "amount": float(c.amount), "due_date": c.due_date.isoformat()})
 
 
 @api_view(["GET", "POST"])
@@ -1541,63 +1390,76 @@ def manager_requests(request):
     u = request.user
     if request.method == "POST":
         need(u, "manager")
-        p = Property.objects.filter(pk=request.data.get("property")).prefetch_related("managers").first()
-        if not p: raise Bad("Apartment not found.")
-        if p.managers.exists(): raise Bad("This apartment already has a manager.")
-        if ManagerRequest.objects.filter(manager=u, property=p, status="pending").exists(): raise Bad("You have already asked to manage this apartment.")
-        r = ManagerRequest.objects.create(manager=u, property=p, message=(request.data.get("message") or "")[:500])
-        notify([p.owner], f"{u.name} would like to manage {p.name}", u.headline or "Open Property managers to review their profile.", "propertymanagerlist.html")
-        audit(u, "Asked to manage", p.name)
-        return Response({"id": r.id}, status=201)
+        p = Property.objects.filter(pk=request.data.get("property") or 0).first()
+        if not p:
+            raise Bad("Property not found.")
+        if p.managers.exists():
+            raise Bad("This property already has a manager.")
+        if ManagerRequest.objects.filter(manager=u, property=p, status="pending").exists():
+            raise Bad("A request for this property is already pending.")
+        mr = ManagerRequest.objects.create(manager=u, property=p, message=(request.data.get("message") or "")[:2000])
+        notify([p.owner], "Property manager request", f"{u.name} wants to manage {p.name}.", "propertymanagerlist.html")
+        return Response({"id": mr.id}, status=201)
+    need(u, "landlord", "manager")
+    qs = ManagerRequest.objects.select_related("manager", "property", "property__owner").all()
     if u.role == "landlord":
-        return Response([{"id": r.id, "manager": r.manager.name, "manager_id": r.manager_id, "email": r.manager.email, "phone": r.manager.phone,
-                          "headline": r.manager.headline, "bio": r.manager.bio, "experience": r.manager.experience_years, "areas": r.manager.service_areas,
-                          "skills": r.manager.skills, "property": r.property.name, "property_id": r.property_id, "message": r.message, "created": r.created.isoformat()}
-                         for r in ManagerRequest.objects.filter(property__owner=u, status="pending").select_related("manager", "property")])
-    need(u, "manager")
-    return Response([{"property_id": r.property_id, "status": r.status} for r in u.management_requests.all()])
+        qs = qs.filter(property__owner=u)
+    elif u.role == "manager":
+        qs = qs.filter(manager=u)
+    return Response([{"id": r.id, "manager": r.manager.name, "manager_id": r.manager_id,
+                      "property": r.property.name, "property_id": r.property_id,
+                      "message": r.message, "status": r.status, "created": r.created.isoformat()} for r in qs])
 
 
 @api_view(["PATCH"])
 def manager_request_decide(request, pk):
-    u = request.user; need(u, "landlord")
-    r = ManagerRequest.objects.filter(pk=pk, property__owner=u, status="pending").select_related("manager", "property").first()
-    if not r: raise Bad("Request not found.")
-    st = request.data.get("status")
-    if st not in ("approved", "declined"): raise Bad("Invalid decision.")
-    r.status = st; r.save()
-    if st == "approved":
-        r.property.managers.add(r.manager)
-        notify([r.manager], f"You now manage {r.property.name}", f"{u.name} approved your request.", "propertymanager.html")
+    need(request.user, "landlord")
+    mr = ManagerRequest.objects.select_related("manager", "property").filter(pk=pk, property__owner=request.user).first()
+    if not mr:
+        raise Bad("Manager request not found.")
+    status = (request.data.get("status") or "").lower()
+    if status not in ("approved", "declined"):
+        raise Bad("Choose approved or declined.")
+    mr.status = "approved" if status == "approved" else "declined"
+    mr.save()
+    if status == "approved":
+        mr.property.managers.add(mr.manager)
+        notify([mr.manager], "Manager request approved", f"You can now manage {mr.property.name}.", "propertymanager.html")
     else:
-        notify([r.manager], f"Your request for {r.property.name} was declined", f"{u.name} chose not to go ahead right now.", "findapartments.html")
-    audit(u, f"Manager request {st}", f"{r.manager.name} · {r.property.name}")
-    return Response({"detail": f"Request {st}. {r.manager.name} has been told."})
+        notify([mr.manager], "Manager request declined", f"Your request to manage {mr.property.name} was declined.", "propertymanager.html")
+    return Response({"detail": "Manager request updated.", "status": mr.status})
 
 
 @api_view(["POST"])
 def manager_assign(request):
-    """Landlord picks a manager who listed themselves and adds them to one of the landlord's properties."""
-    u = request.user; need(u, "landlord"); ensure_active(u)
-    m = User.objects.filter(pk=request.data.get("manager"), role="manager", is_active=True, listed=True).first()
-    p = Property.objects.filter(pk=request.data.get("property"), owner=u).first()
-    if not m or not p: raise Bad("Choose a listed manager and one of your properties.")
-    if p.managers.filter(pk=m.pk).exists(): raise Bad(f"{m.name} already manages {p.name}.")
-    p.managers.add(m)
-    ManagerRequest.objects.filter(manager=m, property=p, status="pending").update(status="approved")
-    notify([m], f"You were added to {p.name}", f"{u.name} chose you as a property manager.", "propertymanager.html")
-    audit(u, "Assigned manager", f"{m.name} · {p.name}")
-    return Response({"detail": f"{m.name} now manages {p.name} and has been told."})
+    need(request.user, "landlord")
+    manager = User.objects.filter(pk=request.data.get("manager") or 0, role="manager", listed=True).first()
+    p = Property.objects.filter(pk=request.data.get("property") or 0, owner=request.user).first()
+    if not manager or not p:
+        raise Bad("Manager or property not found.")
+    p.managers.add(manager)
+    notify([manager], "Assigned to a property", f"You were assigned to manage {p.name}.", "propertymanager.html")
+    return Response({"detail": "Manager assigned."})
 
 
-def live_checks(ps):
-    """A plain-English checklist of what real phone prompts still need."""
-    own = bool(ps.consumer_key and ps.consumer_secret and ps.passkey)
-    shared = bool(cfg("RENT_USE_PLATFORM_KEYS", False) and settings.MPESA_CONSUMER_KEY and settings.MPESA_CONSUMER_SECRET and cfg("MPESA_PASSKEY", ""))
-    return [
-        {"ok": cfg("RENT_PAY_MODE", "test") == "live", "text": "Live mode is switched on (RENT_PAY_MODE=live in backend/.env)"},
-        {"ok": bool(ps.shortcode), "text": "Your Till number is saved below"},
-        {"ok": settings.MPESA_ENV == "production", "text": "Safaricom production is selected (MPESA_ENV=production). The sandbox never sends a prompt to a real phone"},
-        {"ok": own or shared, "text": "Your Daraja Consumer Key, Secret and Passkey are saved below (or RENT_USE_PLATFORM_KEYS=1 with your keys in .env)"},
-        {"ok": settings.PUBLIC_API_ORIGIN.startswith("https://"), "text": "A public HTTPS address is set (PUBLIC_API_ORIGIN) so Safaricom can confirm each payment"},
-    ]
+@api_view(["POST"])
+def manager_terminate(request, pk):
+    u = request.user
+    need(u, "landlord")
+    manager = User.objects.filter(pk=pk, role="manager").first()
+    if not manager:
+        raise Bad("Manager not found.")
+    property_ids = request.data.get("properties")
+    if property_ids:
+        ps = Property.objects.filter(pk__in=property_ids, owner=u)
+    else:
+        ps = Property.objects.filter(owner=u, managers=manager)
+    ps = ps.distinct()
+    if not ps.exists():
+        raise Bad("This manager is not assigned to your properties.")
+    for p in ps:
+        p.managers.remove(manager)
+    reason = (request.data.get("reason") or "").strip()
+    body = f"Your management assignment has ended for {', '.join(p.name for p in ps)}." + (f" Reason: {reason}" if reason else "")
+    notify([manager], "Management assignment ended", body, "findapartments.html")
+    return Response({"detail": "Manager terminated."})
