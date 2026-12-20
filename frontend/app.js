@@ -601,13 +601,18 @@
         const exp = rows.reduce((a, r) => a + r.amount, 0), col = rows.reduce((a, r) => a + r.paid, 0), over = rows.filter((r) => r.status === "overdue").length;
         cfg.draw(rows, { exp, col, over, rate: exp ? Math.round((100 * col) / exp) : 0, data, ...period });
       };
-      const load = async () => {
+      const fetchData = async () => {
         const mi = mSel ? $$("option", mSel).findIndex((o) => o.value === mSel.value) + 1 : now.getMonth() + 1;
         period = { month: mi, year: +(ySel ? ySel.value : now.getFullYear()) };
         data = await api(`/reports/payments/?month=${mi}&year=${period.year}`);
-        propertyPills($$(".filter-group")[0], data.properties, render); render();
       };
+      const stamp = () => { const e = $("#liveStamp"); if (e) e.textContent = "Live: this page updates by itself when a payment comes in. Last checked " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); };
+      const load = async () => { await fetchData(); propertyPills($$(".filter-group")[0], data.properties, render); render(); stamp(); };
+      const refresh = async () => { if (document.hidden) return; try { await fetchData(); render(); stamp(); } catch { /* try again next time */ } };
+      $("main h1")?.insertAdjacentHTML("afterend", '<p class="small text-muted mb-2" id="liveStamp"></p>');
       [mSel, ySel].forEach((e) => e && e.addEventListener("change", load));
+      setInterval(refresh, 8000);
+      document.addEventListener("visibilitychange", refresh);
       await load();
     };
   }
@@ -998,7 +1003,7 @@
         $("#payNo").addEventListener("click", async () => { await api(`/rent/pay/${r.id}/confirm/`, { method: "POST", body: { approve: false } }); done("You cancelled the payment. Nothing was charged.", false); });
         return;
       }
-      s2.innerHTML = `<div class="text-center py-3"><div style="font-size:2.4rem">📱</div><p><b>Check your phone</b></p><p class="small text-muted">An M-Pesa prompt for ${money(r.amount)} was sent to ${esc(r.phone)}. Enter your PIN to approve it.</p><p class="small mb-0">Waiting for confirmation…</p></div>`;
+      s2.innerHTML = `<div class="text-center py-3"><div style="font-size:2.4rem">📱</div><p><b>Check your phone</b></p><p class="small text-muted">An M-Pesa prompt for ${money(r.amount)} was sent to the phone ${esc(r.phone)}. It appears on that phone, not on this screen. Enter your M-Pesa PIN there to approve it.</p>${r.sandbox ? '<p class="small text-danger">Safaricom\'s sandbox does not send prompts to real phones. Switch to production to receive one.</p>' : ""}<p class="small mb-0">Waiting for confirmation…</p></div>`;
       for (let i = 0; i < 30; i++) {
         await new Promise((ok) => setTimeout(ok, 4000));
         const q = await api(`/rent/pay/${r.id}/`);
@@ -1112,6 +1117,11 @@
       catch (x) { flash(esc(x.message), false); b.disabled = false; }
     });
   }
+
+  ["landlordhomepage", "propertymanager"].forEach((name) => {            // dashboards pick up new payments by themselves
+    const base = H[name];
+    H[name] = async () => { await base(); setInterval(() => { if (!document.hidden) base().catch(() => {}); }, 15000); };
+  });
 
   // ================================================== boot
   document.addEventListener("DOMContentLoaded", async () => {

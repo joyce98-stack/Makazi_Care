@@ -52,15 +52,22 @@ TEMPLATES = [{
 }]
 WSGI_APPLICATION = "makazi.wsgi.application"
 
-DATABASES = {"default": {
-    "ENGINE": "django.db.backends.mysql",
-    "NAME": os.getenv("DB_NAME", "makazi"),
-    "USER": os.getenv("DB_USER", "root"),
-    "PASSWORD": os.getenv("DB_PASSWORD", ""),
-    "HOST": os.getenv("DB_HOST", "localhost"),
-    "PORT": os.getenv("DB_PORT", "3306"),
-    "OPTIONS": {"charset": "utf8mb4"},
-}}
+DB_ENGINE = os.getenv("DB_ENGINE", "django.db.backends.mysql")
+if DB_ENGINE == "sqlite" or DB_ENGINE == "django.db.backends.sqlite3":
+    DATABASES = {"default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": os.getenv("SQLITE_DB_PATH", str(BASE_DIR / "db.sqlite3")),
+    }}
+else:
+    DATABASES = {"default": {
+        "ENGINE": DB_ENGINE,
+        "NAME": os.getenv("DB_NAME", "makazi"),
+        "USER": os.getenv("DB_USER", "root"),
+        "PASSWORD": os.getenv("DB_PASSWORD", ""),
+        "HOST": os.getenv("DB_HOST", "localhost"),
+        "PORT": os.getenv("DB_PORT", "3306"),
+        "OPTIONS": {"charset": "utf8mb4"},
+    }}
 
 AUTH_USER_MODEL = "core.User"
 REST_FRAMEWORK = {

@@ -3,6 +3,9 @@ These protect the things that must never break: who can see what, and where paym
 from datetime import timedelta
 from decimal import Decimal
 
+from unittest.mock import patch
+
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
@@ -145,6 +148,7 @@ class SubscriptionTests(Base):
         self.assertEqual(r.status_code, 402)
 
 
+@override_settings(RENT_PAY_MODE="test")
 class RentPromptTests(Base):
     def test_tenant_enters_phone_gets_prompt_and_approving_pays_rent(self):
         c = self.charge(10); self.login(self.tenant.user)
@@ -219,3 +223,47 @@ class ManagerFlowTests(Base):
         r = self.client.post("/api/managers/assign/", {"manager": lister.id, "property": self.prop.id}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertTrue(self.prop.managers.filter(pk=lister.pk).exists())
+
+
+@override_settings(RENT_PAY_MODE="live", MPESA_ENV="production", PUBLIC_API_ORIGIN="https://example.com")
+class LivePromptTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.ps.consumer_key, self.ps.consumer_secret, self.ps.passkey = "k", "s", "p"; self.ps.save()
+
+    def test_prompt_goes_to_the_typed_phone_and_the_report_updates_when_paid(self):
+        from .views import rent_secret
+        c = self.charge(10); self.login(self.tenant.user)
+        with patch("core.views.daraja.stk_push", return_value={"CheckoutRequestID": "ws_CO_123"}) as push:
+            r = self.client.post("/api/rent/pay/", {"phone": "0712345678", "amount": 10000}, format="json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["mode"], "live")
+        self.assertEqual(push.call_args[0][0], "254712345678")            # the number the tenant typed gets the prompt
+        cb = {"Body": {"stkCallback": {"CheckoutRequestID": "ws_CO_123", "ResultCode": 0, "CallbackMetadata": {"Item": [{"Name": "MpesaReceiptNumber", "Value": "QWE123"}]}}}}
+        self.client.credentials()
+        self.assertEqual(self.client.post(f"/api/pay/rent/{rent_secret()}/", cb, format="json").status_code, 200)
+        c.refresh_from_db()
+        self.assertEqual(c.paid, Decimal("10000"))
+        self.login(self.landlord)
+        rows = self.client.get("/api/reports/payments/?month=10&year=2026").json()["rows"]
+        self.assertEqual([x["status"] for x in rows], ["paid"])
+
+    def test_declined_prompt_leaves_rent_unpaid(self):
+        from .views import rent_secret
+        c = self.charge(10); self.login(self.tenant.user)
+        with patch("core.views.daraja.stk_push", return_value={"CheckoutRequestID": "ws_CO_999"}):
+            self.client.post("/api/rent/pay/", {"phone": "0712345678", "amount": 10000}, format="json")
+        self.client.credentials()
+        self.client.post(f"/api/pay/rent/{rent_secret()}/", {"Body": {"stkCallback": {"CheckoutRequestID": "ws_CO_999", "ResultCode": 1032, "ResultDesc": "Request cancelled by user"}}}, format="json")
+        c.refresh_from_db()
+        self.assertEqual(c.paid, Decimal("0"))
+
+
+@override_settings(RENT_PAY_MODE="live", MPESA_ENV="production", PUBLIC_API_ORIGIN="https://example.com")
+class LiveNotReadyTests(Base):
+    def test_missing_setup_gives_a_clear_message_not_a_fake_prompt(self):
+        self.charge(10); self.login(self.tenant.user)
+        r = self.client.post("/api/rent/pay/", {"phone": "0712345678", "amount": 10000}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("not available yet", r.json()["detail"])
+        self.assertEqual(RentAttempt.objects.count(), 0)
