@@ -53,3 +53,5 @@ re-save payment settings and register the shown URLs in the Daraja portal.
 
 Set `EMAIL_BACKEND` and SMTP settings in `backend/.env` for real invitation and reset emails. The default is the
 console email backend, which prints messages in the Django terminal.
+
+For landlord subscription renewals and rent STK Push payments, set `PUBLIC_API_ORIGIN` to the HTTPS origin of your active public tunnel in `backend/.env` (for example, `https://<id>.ngrok-free.app`), then restart Django. The `MPESA_CALLBACK_URL` value alone does not set this origin.
