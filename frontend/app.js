@@ -2,7 +2,7 @@
    Plain JavaScript: every page loads this file and the matching handler (H[page]) runs. */
 (function () {
   "use strict";
-  const API = window.MAKAZI_API || "http://localhost:8000/api";
+  const API = window.MAKAZI_API || "http://localhost:8001/api";
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -509,14 +509,15 @@
       <div class="fact-cell"><small>Requested Date</small><b class="highlight-date">${fmt(x.new_due, true)} (+${x.extra_days} days)</b></div><div class="fact-cell"><small>Payment Plan</small><b>${x.plan === "split" ? "Split payment" : "Full on new date"}</b></div></div>
       <div class="ext-note"><i class="bi bi-chat-left-quote"></i><b>Reason:</b> ${esc(x.reason || "—")}${x.notes ? `<div class="mt-1 ps-3 text-secondary">“${esc(x.notes)}”</div>` : ""}</div>
       <div class="tenant-history"><i class="bi bi-shield-check"></i><span class="fw-semibold">Tenant history:</span><span class="tag-history">${x.overdue_count} overdue rent${x.overdue_count === 1 ? "" : "s"}</span><span class="tag-history">${x.prior} prior extension${x.prior === 1 ? "" : "s"}</span></div>
-      <div class="ext-actions"><span class="small text-muted">Submitted ${fmt(x.created, true)} · Ref: ${esc(x.ref)}</span>${x.status === "pending" ? `<div class="d-flex gap-2"><button class="btn btn-outline-clay btn-sm" data-decide="denied" data-id="${x.id}"><i class="bi bi-x-circle"></i>Deny</button><button class="btn btn-sage btn-sm" data-decide="approved" data-id="${x.id}"><i class="bi bi-check-circle"></i>Approve</button></div>` : ""}</div></article>`).join("");
-    $(".toolbar").insertAdjacentHTML("afterend", html || '<p class="text-muted mt-3">No extension requests yet.</p>');
+      <div class="ext-actions"><span class="small text-muted">Submitted ${fmt(x.created, true)} · Ref: ${esc(x.ref)}</span>${x.status === "pending" ? `<div class="d-flex gap-2"><button class="btn btn-outline-clay btn-sm" data-decide="denied" data-id="${x.id}"><i class="bi bi-x-circle"></i>Deny</button><button class="btn btn-sage btn-sm" data-decide="approved" data-id="${x.id}"><i class="bi bi-check-circle"></i>Approve</button></div>` : ""}</div></article>`).join("") || '<p class="text-muted mt-3">No extension requests yet.</p>';
+    $(".toolbar").insertAdjacentHTML("afterend", html);
     document.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-decide]"); if (!b) return;
-      b.disabled = true; await api(`/extensions/${b.dataset.id}/`, { method: "PATCH", body: { status: b.dataset.decide } }); location.reload();
+      b.disabled = true;
+      try { const r = await api(`/extensions/${b.dataset.id}/`, { method: "PATCH", body: { status: b.dataset.decide } }); flash(esc(r.detail || "Updated.")); setTimeout(() => location.reload(), 1600); }
+      catch (x) { flash(esc(x.message), false); b.disabled = false; }
     });
   };
-
   H.pmrequests = async () => {
     const [list, props] = await Promise.all([api("/maintenance/"), api("/properties/")]);
     const now = new Date();
@@ -630,7 +631,7 @@
       if (cr) cr.textContent = sl.length ? `${MONTHS[sl[0].month - 1].slice(0, 3)} – ${MONTHS[sl[sl.length - 1].month - 1].slice(0, 3)} ${$("#reportYear").value}` : "No data yet";
       $$(".transaction").forEach((e) => e.remove());
       const host = $(".ledger-list") || $("#transactions");
-      host.insertAdjacentHTML("beforeend", rows.map((r) => `<article class="transaction" data-property="${r.property_id}" data-status="${r.status === "paid" ? "paid" : "overdue"}"><div class="person"><span class="person-avatar">${initials(r.tenant)}</span><span><span class="person-name">${esc(r.tenant)}</span><span class="person-unit">Unit ${esc(r.unit)}</span></span></div>
+      host.insertAdjacentHTML("beforeend", rows.map((r) => `<article class="transaction" data-property="${r.property_id}" data-status="${r.status === "paid" ? "paid" : "overdue"}"><div class="person"><span class="person-avatar">${initials(r.tenant)}</span><span><span class="person-name">${esc(r.tenant)}</span><span class="person-unit">Unit ${esc(r.unit)}</span></span></span>
         <span class="prop-name">${esc(r.property)}</span><span class="transaction-amount">${money(r.amount)}</span><span><span class="payment-status is-${r.status === "paid" ? "paid" : "overdue"}">${ST[r.status]}</span><span class="payment-date"><small>${r.status === "paid" ? fmt(r.paid_at) : r.status === "unbilled" ? "No rent charge yet" : "Due " + fmt(r.due)}</small></span>${chargeLink(r)}</span></article>`).join("") || '<p class="p-3 text-muted">No rent charges for this period.</p>');
     },
   });
@@ -740,7 +741,7 @@
         <span class="d-flex align-items-center gap-2"><span class="status-badge badge-${BADGE[s.status]}">${LABEL[s.status]}</span><button class="btn btn-outline-earth btn-sm" data-t-reset="${l.id}" data-name="${esc(l.name)}">Reset password</button></span></div>
         <dl class="row small mt-3 mb-3 gx-3 gy-1"><dt class="col-6 col-md-3">${DUE[s.status]}</dt><dd class="col-6 col-md-3">${fmt(s.until, true)}${s.status === "expired" ? "" : ` (${s.days_left} day${s.days_left === 1 ? "" : "s"})`}</dd>
         <dt class="col-6 col-md-3">Plan covers</dt><dd class="col-6 col-md-3">${s.status === "trial" ? "Unlimited (trial)" : s.covered_units + " units"}</dd>
-        <dt class="col-6 col-md-3">Monthly price</dt><dd class="col-6 col-md-3">${money(s.monthly)}</dd>
+        <dt class="col-6 col-md-3">Monthly price</dt><dd class="col-6 col-md-3">${money(s.rate)} per unit per month</dd>
         <dt class="col-6 col-md-3">Last payment</dt><dd class="col-6 col-md-3">${lp ? `${money(lp.amount)} on ${fmt(lp.date, true)}` : "None yet"}</dd>
         <dt class="col-6 col-md-3">Properties · units · tenants</dt><dd class="col-6 col-md-3">${l.properties.length} · ${l.units} · ${l.tenants}</dd></dl>
         <ul class="admin-property-list">${l.properties.map((p) => `<li><b>${esc(p.name)}</b><br><span class="small text-muted">${esc(p.location)} · ${p.occupied}/${p.units} occupied</span></li>`).join("") || '<li class="text-muted">No properties yet</li>'}</ul></article>`; }).join("") || '<p class="text-muted">No landlords match.</p>';
@@ -851,6 +852,7 @@
     <div class="ext-facts"><div class="fact-cell"><small>Monthly Rent</small><b>${money(x.rent)}</b></div><div class="fact-cell"><small>Standard Due Date</small><b>${fmt(x.due, true)}</b></div>
     <div class="fact-cell"><small>Requested Date</small><b class="highlight-date">${fmt(x.new_due, true)} (+${x.extra_days} days)</b></div><div class="fact-cell"><small>Payment Plan</small><b>${x.plan === "split" ? "Split payment" : "Full on new date"}</b></div></div>
     <div class="ext-note"><i class="bi bi-chat-left-quote"></i><b>Reason:</b> ${esc(x.reason || "—")}${x.notes ? `<div class="mt-1 ps-3 text-secondary">“${esc(x.notes)}”</div>` : ""}</div>
+    <div class="tenant-history"><i class="bi bi-shield-check"></i><span class="fw-semibold">Tenant history:</span><span class="tag-history">${x.overdue_count} overdue rent${x.overdue_count === 1 ? "" : "s"}</span><span class="tag-history">${x.prior} prior extension${x.prior === 1 ? "" : "s"}</span></div>
     <div class="ext-actions"><span class="small text-muted">Submitted ${fmt(x.created, true)} · Ref: ${esc(x.ref)}</span>${decideBtns("extensions", x)}</div></article>`;
   const relCard = (x) => `<article class="card-ext ${x.status === "pending" ? "pending-highlight" : ""}" data-status="${x.status}">${reqHead(x, "Relocation request")}
     <div class="ext-facts"><div class="fact-cell"><small>Type of move</small><b>${esc(MOVE[x.move_type] || x.move_type)}</b></div><div class="fact-cell"><small>Wants to move on</small><b class="highlight-date">${fmt(x.move_date, true)}</b></div>
@@ -891,7 +893,7 @@
     sel.innerHTML = '<option value="" selected disabled>Select a tenant</option>' + ts.map((t) => `<option value="${t.id}">${esc(t.name)} · ${esc(t.unit)} · ${esc(t.property)}</option>`).join("");
     $("#amount", form).name = "amount"; $("#method", form).name = "method";
     const d = $("#receivedDate", form); d.name = "date"; d.value = new Date().toISOString().slice(0, 10);
-    onSubmit(form, async (v) => { await api("/payments/record/", { method: "POST", body: v }); closeModal(modalEl); flash("Payment recorded. The tenant's balance and receipts are updated."); setTimeout(() => location.reload(), 1500); });
+    onSubmit(form, async (v, f) => { await api("/payments/record/", { method: "POST", body: v }); closeModal(modalEl); flash("Payment recorded. The tenant's balance and receipts are updated."); setTimeout(() => location.reload(), 1500); });
   }
   wrap("pmpaymentreport", async () => { await wireRecord($("#recordModal")); });
   wrap("paymentreport", async () => {
