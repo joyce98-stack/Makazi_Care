@@ -5,7 +5,7 @@ from django.urls import include, path
 from django.views.generic import RedirectView
 
 urlpatterns = [
-    path("", RedirectView.as_view(url="http://localhost:5500/landingpage.html", permanent=False)),
+    path("", RedirectView.as_view(url="http://127.0.0.1:5501/landingpage.html", permanent=False)),
     path("admin/", admin.site.urls),
     path("api/", include("core.urls")),
 ]
