@@ -142,7 +142,7 @@
 
   const H = {};
 
-  // ================================================== sign in / sign up / recovery
+  // ======================= sign in / sign up / recovery =========================
   H.authpage = () => onSubmit($("#loginForm"), async (v) => setSession(await api("/auth/login/", { method: "POST", body: { email: v.email, password: v.password, role: v.role } })));
   H["landlord-register"] = () => onSubmit($("#landlordRegisterForm"), async (v) => setSession(await api("/auth/register/landlord/", { method: "POST", body: v })));
   H["manager-register"] = () => onSubmit($("#managerRegisterForm"), async (v) =>
@@ -179,7 +179,7 @@
   H["tenant-accept"] = () => accept("#tenantAcceptForm", "#tenantPassword", "#tenantPasswordConfirm", "#tenantAcceptMessage");
   H["manager-accept"] = () => accept("#managerAcceptForm", "#managerPassword", "#managerPasswordConfirm", "#managerAcceptMessage");
 
-  // ================================================== tenant
+  // ===================== tenant =======================
   H.tenanthomepage = async () => {
     const t = await api("/tenant/home/"), set = (id, v) => { const e = $("#" + id); if (e) e.textContent = v; };
     $("#tenantPropertyName").textContent = t.property || "No home assigned yet";
@@ -295,7 +295,7 @@
     });
   };
 
-  // ================================================== landlord / manager dashboards
+  // ======================== landlord / manager dashboards ========================//
   const DASH = async () => {
     const d = await api("/dashboard/"), p = d.property;
     return { d, p };
@@ -340,7 +340,7 @@
       <span class="task-text"><strong>${esc(i.t)}</strong><small>${esc(i.s)}</small></span><i class="bi bi-chevron-down task-chevron"></i></summary><div class="task-detail">${i.x.includes("<a") ? i.x.replace(/^([^<]*)/, (m) => esc(m)) : esc(i.x)}</div></details>`).join(""));
   };
 
-  // ================================================== apartments
+  // ==================== apartments ==================//
   const aptCard = (p) => `<article class="apt" data-id="${p.id}"><div class="apt-photo">${p.photo ? `<img src="${esc(media(p.photo))}" alt="${esc(p.name)}">` : '<div class="apt-photo-placeholder"><i class="bi bi-buildings"></i></div>'}</div>
     <div class="apt-body"><h2 class="apt-name">${esc(p.name)}</h2><p class="apt-meta"><i class="bi bi-geo-alt"></i> ${esc(p.location)}<span class="sep">·</span>${p.units} ${p.category === "house" ? "houses" : "units"}<span class="sep">·</span>${p.occupied} occupied</p>
     <table class="types"><thead><tr><th>House type</th><th>Count</th><th>Price / month</th></tr></thead><tbody>${p.types.map((t) => `<tr><td class="type">${esc(t.type)}</td><td>${t.count}</td><td class="price">${money(t.price)}</td></tr>`).join("")}</tbody>
@@ -372,7 +372,7 @@
   };
 
 
-  // ================================================== managers: find apartments, see landlords and manager status
+  // =============== managers: find apartments, see landlords and manager status ============//
   H.findapartments = async () => {
     const list = await api("/marketplace/"), box = $("#mktList"), q = $("#mktSearch"), st = $("#mktStatus");
     const badge = { yours: ["badge-active", "Managed by you"], managed: ["badge-approved", "Has a manager"], open: ["badge-pending", "Needs a manager"] };
@@ -389,7 +389,7 @@
     q.addEventListener("input", draw); st.addEventListener("change", draw); draw();
   };
 
-  // ================================================== tenants list + invite tenant
+  // =============== tenants list + invite tenant =============== //
   function modal(id, title, body) {
     document.body.insertAdjacentHTML("beforeend", `<div class="modal fade" id="${id}" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
       <div class="modal-header"><h2 class="modal-title">${title}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body">${body}</div></div></div></div>`);
@@ -445,7 +445,7 @@
     });
   };
 
-  // ================================================== managers (landlord)
+  // ================= managers (landlord) =================//
   H.propertymanagerlist = async () => {
     const [data, invs, dir] = await Promise.all([api("/managers/"), api("/invites/"), api("/manager-directory/")]);
     const tags = (a) => a.map((s) => `<span class="prop-tag">${esc(s)}</span>`).join("");
@@ -492,7 +492,7 @@
     onSubmit(f, async (v) => { await api("/manager/profile/", { method: "PUT", body: { ...v, skills: checked("managerSkill"), propertyTypes: checked("managerPropertyType"), listed: $("#profileListed").checked } }); notice(f, "Listing saved.", true); });
   };
 
-  // ================================================== requests: extensions, relocations, maintenance (staff)
+  // ============== requests: extensions, relocations, maintenance (staff) ============== //
   H.extensionrequests = async () => {
     const [list, tn] = await Promise.all([api("/extensions/"), api("/tenants/")]);
     const pend = list.filter((x) => x.status === "pending");
@@ -550,7 +550,7 @@
     });
   };
 
-  // ================================================== payments: setup + reports
+  // ========== payments: setup + reports ============== //
   // Daraja helpers on the payment-setup page: register the URLs with Safaricom, and (sandbox only) simulate a payment.
   function darajaTools(s) {
     const box = $("#callbackUrls"); if (!box || !s.confirmationUrl) return;
@@ -655,7 +655,7 @@
     },
   });
 
-  // ================================================== landlord subscription
+  // ================ landlord subscription ========================== //
   async function subscriptionBanner() {
     try {
       const s = await api("/subscription/");
@@ -704,7 +704,7 @@
     });
   };
 
-  // ================================================== system admin
+  // ================== system admin ================== //
   // Rent-due reminder for tenants (shown on every tenant page)
   function rentBanner(h) {
     if (!h.due_date || !(h.balance > 0)) return;
@@ -759,7 +759,7 @@
     onSubmit($("#adminRegisterForm"), async (v, f) => { await api("/admin/admins/", { method: "POST", body: { ...v, passwordConfirm: v.password } }); f.reset(); notice(f, "Administrator created.", true); });
   };
 
-  // ================================================== extras: messages, alerts, requests, edit/delete, payments, receipts, statement
+  // =============== extras: messages, alerts, requests, edit/delete, payments, receipts, statement ================== //
   const wrap = (name, fn) => { const orig = H[name]; H[name] = async () => { if (orig) await orig(); await fn(); }; };
   const aptButtons = (p) => (user() && user().role === "landlord" && page === "apartments"
     ? `<div class="d-flex flex-wrap gap-2 mt-3"><button type="button" class="btn btn-outline-earth btn-sm" data-apt-edit="${p.id}"><i class="bi bi-pencil"></i> Edit</button><button type="button" class="btn btn-outline-earth btn-sm" data-apt-units="${p.id}"><i class="bi bi-door-open"></i> Units</button><button type="button" class="btn btn-outline-earth btn-sm text-danger border-danger" data-apt-del="${p.id}"><i class="bi bi-trash"></i> Delete</button></div>` : "");
@@ -1125,7 +1125,7 @@
     H[name] = async () => { await base(); setInterval(() => { if (!document.hidden) base().catch(() => {}); }, 15000); };
   });
 
-  // ================================================== boot
+  // ================= boot ======================= //
   document.addEventListener("DOMContentLoaded", async () => {
     const roles = ACCESS[page], u = user();
     if (roles) {
