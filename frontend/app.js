@@ -2,7 +2,7 @@
    Plain JavaScript: every page loads this file and the matching handler (H[page]) runs. */
 (function () {
   "use strict";
-  const API = window.MAKAZI_API || "http://localhost:8001/api";
+  const API = window.MAKAZI_API || "http://127.0.0.1:8000/api";
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
